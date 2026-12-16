@@ -3,11 +3,17 @@
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:system-ui,sans-serif}
 #cross{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;mix-blend-mode:difference;pointer-events:none}
-#overlay{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(0,0,0,.6);color:#fff;cursor:pointer}
+#overlay{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(0,0,0,.65);color:#fff}
+#overlay input,#overlay button{font-size:20px;padding:8px 14px;margin:4px;border-radius:6px;border:0}
+#overlay button{cursor:pointer;background:#ffcc33}
+#status{color:#ff8080;min-height:1.2em}
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three/three.module.js"}}</script>
 </head><body>
 <div id="cross"></div>
-<div id="overlay"><h1>LAN FPS</h1><p>Click to play</p><p>WASD move · Space jump · Mouse look · R next spawn · Esc release mouse</p></div>
+<div id="overlay"><h1>LAN FPS</h1>
+<input id="name" maxlength="16" placeholder="Your name" autocomplete="off">
+<button id="play">Play</button><p id="status"></p>
+<p>WASD move · Space jump · Mouse look · R next spawn · Esc release mouse</p></div>
 <script type="module" src="./src/main.js"></script>
 </body></html>
