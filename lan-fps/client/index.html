@@ -7,13 +7,17 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:syste
 #overlay input,#overlay button{font-size:20px;padding:8px 14px;margin:4px;border-radius:6px;border:0}
 #overlay button{cursor:pointer;background:#ffcc33}
 #status{color:#ff8080;min-height:1.2em}
+#hp{position:fixed;left:16px;bottom:16px;color:#fff;font:bold 22px system-ui;text-shadow:0 0 4px #000}
+#feed{position:fixed;right:16px;top:16px;color:#fff;font:16px system-ui;text-align:right;text-shadow:0 0 4px #000}
+#dead{position:fixed;inset:0;display:none;align-items:center;justify-content:center;color:#f66;font:bold 40px system-ui;background:rgba(120,0,0,.3);pointer-events:none}
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three/three.module.js"}}</script>
 </head><body>
 <div id="cross"></div>
+<div id="hp"></div><div id="feed"></div><div id="dead">You died. Respawning...</div>
 <div id="overlay"><h1>LAN FPS</h1>
 <input id="name" maxlength="16" placeholder="Your name" autocomplete="off">
 <button id="play">Play</button><p id="status"></p>
-<p>WASD move · Space jump · Mouse look · R next spawn · Esc release mouse</p></div>
+<p>WASD move · Space jump · Mouse look · Hold left mouse to shoot · Esc release mouse</p></div>
 <script type="module" src="./src/main.js"></script>
 </body></html>

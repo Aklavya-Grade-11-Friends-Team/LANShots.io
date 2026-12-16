@@ -21,7 +21,7 @@ export class Remotes {
       seen.add(p.id);
       let r = this.map.get(p.id);
       if (!r) { r = this.create(p); this.map.set(p.id, r); r.group.position.set(p.x, p.y, p.z); r.yaw = p.yaw; }
-      r.target.set(p.x, p.y, p.z); r.tyaw = p.yaw;
+      r.target.set(p.x, p.y, p.z); r.tyaw = p.yaw; r.group.visible = p.alive;
     }
     for (const [id, r] of this.map) if (!seen.has(id)) { this.scene.remove(r.group); this.map.delete(id); }
   }
