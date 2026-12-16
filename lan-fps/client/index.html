@@ -3,21 +3,31 @@
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:system-ui,sans-serif}
 #cross{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;mix-blend-mode:difference;pointer-events:none}
-#overlay{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(0,0,0,.65);color:#fff}
-#overlay input,#overlay button{font-size:20px;padding:8px 14px;margin:4px;border-radius:6px;border:0}
-#overlay button{cursor:pointer;background:#ffcc33}
-#status{color:#ff8080;min-height:1.2em}
 #hp{position:fixed;left:16px;bottom:16px;color:#fff;font:bold 22px system-ui;text-shadow:0 0 4px #000}
+#score{position:fixed;left:0;right:0;top:12px;text-align:center;color:#fff;font:bold 26px system-ui;text-shadow:0 0 4px #000}
 #feed{position:fixed;right:16px;top:16px;color:#fff;font:16px system-ui;text-align:right;text-shadow:0 0 4px #000}
 #dead{position:fixed;inset:0;display:none;align-items:center;justify-content:center;color:#f66;font:bold 40px system-ui;background:rgba(120,0,0,.3);pointer-events:none}
+#board{position:fixed;left:50%;top:20%;transform:translateX(-50%);display:none;background:rgba(0,0,0,.7);color:#fff;padding:16px;border-radius:8px}
+#overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.7);color:#fff}
+#overlay section{display:none;text-align:center}
+#overlay input,#overlay button{font-size:20px;padding:8px 14px;margin:4px;border-radius:6px;border:0}
+#overlay button{cursor:pointer;background:#ffcc33}#overlay button:disabled{opacity:.4;cursor:default}
+.col{display:inline-block;vertical-align:top;margin:10px 18px;min-width:180px;text-align:left}
+.t1 h3{color:#ff6b6b}.t2 h3{color:#6bb0ff}#status{color:#ff8080;min-height:1.2em}
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three/three.module.js"}}</script>
 </head><body>
-<div id="cross"></div>
-<div id="hp"></div><div id="feed"></div><div id="dead">You died. Respawning...</div>
-<div id="overlay"><h1>LAN FPS</h1>
-<input id="name" maxlength="16" placeholder="Your name" autocomplete="off">
-<button id="play">Play</button><p id="status"></p>
-<p>WASD move · Space jump · Mouse look · Hold left mouse to shoot · Esc release mouse</p></div>
+<div id="cross"></div><div id="score"></div><div id="hp"></div><div id="feed"></div>
+<div id="dead">You died. Respawning...</div><div id="board"></div>
+<div id="overlay">
+  <section id="s-name"><h1>LAN FPS</h1><input id="name" maxlength="16" placeholder="Your name" autocomplete="off">
+    <button id="connect">Connect</button><p id="status"></p></section>
+  <section id="s-lobby"><h1>Lobby</h1><div id="rosters"></div>
+    <button id="joinRed">Join Red</button><button id="joinBlue">Join Blue</button><br>
+    <button id="start">Start match</button><p id="lobbyMsg"></p></section>
+  <section id="s-resume" style="cursor:pointer"><h1>Click to play</h1>
+    <p>WASD move · Space jump · Mouse look · Hold left mouse to shoot · Tab scoreboard</p></section>
+  <section id="s-end"><h1 id="winText"></h1><div id="endRosters"></div><p>Back to the lobby in a few seconds...</p></section>
+</div>
 <script type="module" src="./src/main.js"></script>
 </body></html>

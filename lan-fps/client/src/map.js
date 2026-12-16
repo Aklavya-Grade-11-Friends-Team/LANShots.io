@@ -1,5 +1,4 @@
 // Map data shared by the client (renders it) and the server (hit checks). No three.js imports here.
-export const SPAWNS = [{ x: -22, z: -22 }, { x: 22, z: -22 }, { x: 22, z: 22 }, { x: -22, z: 22 }];
 const G = 0x8a8f98;
 // [x, z, width, depth, height, color]
 export const BOXES = [
