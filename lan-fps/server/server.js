@@ -5,6 +5,8 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from './vendor/ws/wrapper.mjs';
 import { BOXES, toAABB, rayBox } from '../client/src/map.js';
+import { CONFIG } from '../client/src/config.js';
+import { falloff, rayPlayer, randomInCone } from '../client/src/combat.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'client');
 const PORT = process.env.PORT || 3000;
@@ -19,20 +21,21 @@ const server = http.createServer((req, res) => {
   if (!file.startsWith(root + path.sep)) { res.writeHead(403); return res.end(); }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404); return res.end('Not found'); }
-    res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' });
+    res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
     res.end(data);
   });
 });
 
-// ---- Multiplayer, teams, combat. Clients report position; the SERVER decides hits, health, kills and match state. ----
+// ---- Multiplayer, teams, combat. Clients report position; the SERVER decides hits, health, kills, ammo and match state. ----
 const WALLS = BOXES.map(toAABB);
 const WIN_SCORE = Number(process.env.WIN_SCORE) || 20;
-const DAMAGE = 20, RANGE = 100, RESPAWN_MS = 3000, FIRE_GAP_MS = 90;
+const P = CONFIG.player, W = CONFIG.weapon;
 const players = new Map();
 let nextId = 1, phase = 'lobby', score = [0, 0], winner = 0, spawnPts = []; // phase: lobby | playing | ended
 const named = () => [...players.values()].filter(p => p.name);
 const send = (p, o) => { if (p.ws.readyState === 1) p.ws.send(JSON.stringify(o)); };
 const broadcast = o => { const s = JSON.stringify(o); for (const p of players.values()) if (p.ws.readyState === 1) p.ws.send(s); };
+const r2 = v => Math.round(v * 100) / 100;
 
 function rerollSpawns() { // hidden spawn points, re-randomised every 8 s, never inside walls or crates
   spawnPts = [];
@@ -43,7 +46,92 @@ function rerollSpawns() { // hidden spawn points, re-randomised every 8 s, never
 }
 rerollSpawns(); setInterval(rerollSpawns, 8000);
 
-function respawn(p) { // choose the spawn farthest from living enemies
+// ---------------- weapon: state machine (idle | firing | reloading | dead) ----------------
+const fullAmmo = p => { p.mag = W.mag; p.res = W.reserve; };
+const sendAmmo = p => send(p, { t: 'ammoUpdate', mag: p.mag, res: p.res });
+function setState(p, st, durSec = 0, now = Date.now()) { // changes the weapon state and tells everyone (for animations)
+  p.st = st; p.until = now + durSec * 1000;
+  broadcast({ t: 'weaponState', id: p.id, st, dur: durSec });
+}
+function startReload(p, now) {
+  if (p.mag >= W.mag || p.res <= 0 || p.st === 'reloading') return;
+  p.ads = 0; // reloading cancels aiming
+  setState(p, 'reloading', W.reload, now);
+}
+function stepReload(p, now) { // called when the reload timer ends
+  const take = Math.min(W.mag - p.mag, p.res); p.mag += take; p.res -= take; sendAmmo(p);
+  setState(p, 'idle', 0, now);
+}
+
+// The origin of a shot: trust the client's eye if it is close to our last known position and no wall is in between
+// (this fixes "bullets pass through wall edges": our position is up to ~50 ms old, the client's is fresh).
+function resolveOrigin(p, m) {
+  const srv = { x: p.x, y: p.y + (p.sl ? P.slide.eye : P.eye), z: p.z };
+  const c = { x: m.ox, y: m.oy, z: m.oz };
+  if (![c.x, c.y, c.z].every(Number.isFinite)) return srv;
+  const dx = c.x - srv.x, dy = c.y - srv.y, dz = c.z - srv.z, len = Math.hypot(dx, dy, dz);
+  if (len > CONFIG.originMaxOffset) return srv;
+  if (len > 1e-6) {
+    const d = { x: dx / len, y: dy / len, z: dz / len };
+    for (const w of WALLS) { const t = rayBox(srv, d, w); if (t !== null && t < len) return srv; }
+  }
+  return c;
+}
+
+function fire(p, m, now) {
+  if (phase !== 'playing' || !p.alive) return;
+  if (p.st === 'reloading') return;
+  if (now < p.nextShot) return;
+  if (p.mag <= 0) { startReload(p, now); return; } // empty mag + fire = auto reload
+  const len = Math.hypot(m.dx, m.dy, m.dz);
+  if (!(len > 0) || !Number.isFinite(len)) return;
+  const dir = { x: m.dx / len, y: m.dy / len, z: m.dz / len };
+  const o = resolveOrigin(p, m);
+
+  const interval = 60000 / W.rpm;
+  p.nextShot = (now - p.nextShot < interval) ? p.nextShot + interval : now + interval; // keeps the RPM exact while holding the trigger
+  p.mag--; sendAmmo(p);
+  p.st = 'firing'; p.until = p.nextShot;
+  if (P.endProtectOnFire) p.protectUntil = 0;
+
+  // spread: stance base + sustained-fire heat, then aiming down sights shrinks it
+  const base = p.air ? W.spread.air : p.sl ? W.spread.slide : (now - p.lastMove < 150 ? W.spread.move : W.spread.stand);
+  const aimed = m.ads === undefined ? p.ads : (m.ads ? 1 : 0); // the fire message carries the freshest ADS state
+  const deg = (base + p.heat) * (aimed ? W.ads.spreadMult : 1);
+  p.heat = Math.min(CONFIG.spread.heatMax, p.heat + W.heatPerShot);
+
+  const d = randomInCone(dir, deg);
+  let best = CONFIG.range, victim = null, head = false;
+  for (const w of WALLS) { const t = rayBox(o, d, w); if (t !== null && t < best) best = t; }
+  for (const q of players.values()) {
+    if (q === p || !q.alive || q.team === p.team) continue; // no friendly fire
+    const h = rayPlayer(o, d, q);
+    if (h && h.t < best) { best = h.t; victim = q; head = h.head; }
+  }
+  const end = [r2(o.x + d.x * best), r2(o.y + d.y * best), r2(o.z + d.z * best)];
+  broadcast({ t: 'shotFired', id: p.id, o: [r2(o.x), r2(o.y), r2(o.z)], end });
+  if (!victim) return;
+
+  const dmg = W.dmg * (head ? W.headMult : 1) * falloff(W.falloff, best);
+  if (now < victim.protectUntil) return; // spawn protection
+  victim.hp -= dmg; victim.lastDamage = now;
+  const dead = victim.hp <= 0;
+  send(p, { t: 'hit', k: 'dealt', dmg: r2(dmg), head, kill: dead, victim: dead ? victim.name : undefined });
+  send(victim, { t: 'hit', k: 'taken', dmg: r2(dmg), ox: r2(p.x), oz: r2(p.z) });
+  if (dead) killPlayer(victim, p, head, now);
+}
+
+function killPlayer(v, killer, head, now) {
+  v.alive = false; v.hp = 0; v.d++; killer.k++; score[killer.team - 1]++;
+  v.st = 'dead'; v.until = 0; v.sl = 0; v.ads = 0;
+  broadcast({ t: 'weaponState', id: v.id, st: 'dead', dur: 0 });
+  broadcast({ t: 'kill', killer: killer.name, victim: v.name, head });
+  send(v, { t: 'died', by: killer.name, head, respawnMs: P.respawnMs });
+  if (score[killer.team - 1] >= WIN_SCORE) return endMatch(killer.team);
+  setTimeout(() => respawn(v), P.respawnMs);
+}
+
+function respawn(p) { // choose the spawn farthest from living enemies; full health, ammo and spawn protection
   if (phase !== 'playing' || !p.team || !players.has(p.id)) return;
   let best = spawnPts[0], bestD = -1;
   for (const s of spawnPts) {
@@ -51,8 +139,13 @@ function respawn(p) { // choose the spawn farthest from living enemies
     for (const q of players.values()) if (q.alive && q.team !== p.team) near = Math.min(near, Math.hypot(q.x - s.x, q.z - s.z));
     if (near > bestD) { bestD = near; best = s; }
   }
-  Object.assign(p, { x: best.x, y: 0, z: best.z, hp: 100, alive: true });
-  send(p, { t: 'respawn', x: best.x, z: best.z });
+  const now = Date.now();
+  Object.assign(p, { x: best.x, y: 0, z: best.z, hp: P.maxHp, alive: true, heat: 0, nextShot: 0, sl: 0, ads: 0,
+    lastDamage: -1e9, protectUntil: now + P.spawnProtect * 1000, lastMove: 0, air: false });
+  fullAmmo(p);
+  send(p, { t: 'respawn', x: best.x, z: best.z, prot: P.spawnProtect });
+  sendAmmo(p);
+  setState(p, 'idle', 0, now);
 }
 function startMatch() {
   const n = [0, 0];
@@ -64,45 +157,22 @@ function startMatch() {
 }
 function endMatch(w) {
   phase = 'ended'; winner = w;
-  for (const p of named()) p.alive = false;
+  for (const p of named()) { p.alive = false; p.st = 'dead'; }
   setTimeout(() => { if (phase === 'ended') phase = 'lobby'; }, 10000);
 }
 
-function shoot(p, m) {
-  const now = Date.now();
-  if (phase !== 'playing' || !p.alive || now - p.lastShot < FIRE_GAP_MS) return;
-  p.lastShot = now;
-  const len = Math.hypot(m.dx, m.dy, m.dz);
-  if (!(len > 0) || !Number.isFinite(len)) return;
-  const o = { x: p.x, y: p.y + 1.6, z: p.z }, d = { x: m.dx / len, y: m.dy / len, z: m.dz / len };
-  let best = RANGE, victim = null;
-  for (const w of WALLS) { const t = rayBox(o, d, w); if (t !== null && t < best) best = t; }
-  for (const q of players.values()) {
-    if (q === p || !q.alive || q.team === p.team) continue; // no friendly fire
-    const box = { min: { x: q.x - 0.4, y: q.y, z: q.z - 0.4 }, max: { x: q.x + 0.4, y: q.y + 1.8, z: q.z + 0.4 } };
-    const t = rayBox(o, d, box);
-    if (t !== null && t < best) { best = t; victim = q; }
-  }
-  broadcast({ t: 'shot', ox: o.x, oy: o.y, oz: o.z, ex: o.x + d.x * best, ey: o.y + d.y * best, ez: o.z + d.z * best });
-  if (!victim) return;
-  victim.hp -= DAMAGE;
-  if (victim.hp <= 0) {
-    victim.alive = false; victim.hp = 0; victim.d++; p.k++; score[p.team - 1]++;
-    broadcast({ t: 'kill', killer: p.name, victim: victim.name });
-    if (score[p.team - 1] >= WIN_SCORE) return endMatch(p.team);
-    setTimeout(() => respawn(victim), RESPAWN_MS);
-  }
-}
-
+// ---------------- connections ----------------
 const wss = new WebSocketServer({ server });
 wss.on('connection', ws => {
   if (players.size >= MAX_PLAYERS) { ws.send(JSON.stringify({ t: 'full' })); return ws.close(); }
-  const p = { id: nextId++, name: '', team: 0, x: 0, y: 0, z: 0, yaw: 0, hp: 100, alive: false, k: 0, d: 0, lastShot: 0, ws };
+  const p = { id: nextId++, name: '', team: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, hp: P.maxHp, alive: false, k: 0, d: 0, ws,
+    mag: 0, res: 0, sl: 0, ads: 0, st: 'dead', until: 0, nextShot: 0, heat: 0, lastDamage: -1e9, protectUntil: 0, lastMove: 0, air: false };
   players.set(p.id, p);
   send(p, { t: 'welcome', id: p.id });
   ws.on('message', raw => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;
+    const now = Date.now();
     if (m.t === 'join' && !p.name) {
       p.name = String(m.name || '').slice(0, 16) || 'Player' + p.id;
     } else if (!p.name) {
@@ -112,9 +182,13 @@ wss.on('connection', ws => {
     } else if (m.t === 'start') {
       startMatch();
     } else if (m.t === 'state' && p.alive) {
-      for (const k of ['x', 'y', 'z', 'yaw']) if (Number.isFinite(m[k])) p[k] = m[k];
-    } else if (m.t === 'shoot') {
-      shoot(p, m);
+      if (Number.isFinite(m.x) && Number.isFinite(m.z) && Math.hypot(m.x - p.x, m.z - p.z) > 0.04) p.lastMove = now;
+      for (const k of ['x', 'y', 'z', 'yaw', 'pitch']) if (Number.isFinite(m[k])) p[k] = m[k];
+      p.air = !m.g; p.sl = m.sl ? 1 : 0; p.ads = m.ads && p.st !== 'reloading' ? 1 : 0;
+    } else if (m.t === 'fire') {
+      fire(p, m, now);
+    } else if (m.t === 'reload') {
+      if (p.alive && phase === 'playing') startReload(p, now);
     }
   });
   ws.on('close', () => {
@@ -127,9 +201,26 @@ wss.on('connection', ws => {
   });
   ws.on('error', () => {});
 });
+
+// ---------------- fast tick: reload timers, heat recovery, health regen ----------------
+let lastTick = Date.now();
+setInterval(() => {
+  const now = Date.now(), dt = (now - lastTick) / 1000; lastTick = now;
+  if (phase !== 'playing') return;
+  for (const p of named()) {
+    if (!p.alive) continue;
+    if (p.heat > 0) p.heat = Math.max(0, p.heat - CONFIG.spread.heatMax / CONFIG.spread.recoverTime * dt);
+    if (p.st === 'reloading' && now >= p.until) stepReload(p, now);
+    else if (p.st === 'firing' && now >= p.until) p.st = 'idle'; // shots are announced by shotFired
+    if (p.hp < P.maxHp && now - p.lastDamage > P.regenDelay * 1000) p.hp = Math.min(P.maxHp, p.hp + P.regenPerSec * dt);
+  }
+}, 20);
+
 setInterval(() => { // 20 snapshots per second
-  const list = named().map(({ id, name, team, x, y, z, yaw, hp, alive, k, d }) => ({ id, name, team, x, y, z, yaw, hp, alive, k, d }));
-  broadcast({ t: 'snap', ph: phase, sc: score, win: winner, players: list });
+  const now = Date.now();
+  const list = named().map(p => ({ id: p.id, name: p.name, team: p.team, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pt: p.pitch,
+    hp: Math.ceil(p.hp), alive: p.alive, k: p.k, d: p.d, sl: p.sl, ads: p.ads, sp: now < p.protectUntil ? 1 : 0 }));
+  broadcast({ t: 'snap', ph: phase, sc: score, win: winner, lim: WIN_SCORE, players: list });
 }, 50);
 
 server.listen(PORT, '0.0.0.0', () => {

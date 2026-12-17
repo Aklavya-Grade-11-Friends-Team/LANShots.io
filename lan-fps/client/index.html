@@ -1,33 +1,120 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><title>LAN FPS</title>
 <style>
-html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:system-ui,sans-serif}
-#cross{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;mix-blend-mode:difference;pointer-events:none}
-#hp{position:fixed;left:16px;bottom:16px;color:#fff;font:bold 22px system-ui;text-shadow:0 0 4px #000}
-#score{position:fixed;left:0;right:0;top:12px;text-align:center;color:#fff;font:bold 26px system-ui;text-shadow:0 0 4px #000}
+html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:system-ui,sans-serif;user-select:none}
+/* ---- HUD ---- */
+#cross{position:fixed;left:50%;top:50%;width:200px;height:200px;margin:-100px 0 0 -100px;pointer-events:none;display:none}
+#hit{position:fixed;left:50%;top:50%;margin:-24px 0 0 -24px;opacity:0;pointer-events:none}
+#hit.norm{color:#fff;animation:hm .18s ease-out}
+#hit.head{color:#ffd23f;animation:hm .25s ease-out}
+#hit.kill{color:#ff3b3b;animation:hm .5s ease-out}
+@keyframes hm{0%{opacity:1;transform:scale(1.35)}100%{opacity:0;transform:scale(1)}}
+#dmgs{position:fixed;inset:0;pointer-events:none}
+.dmg{position:absolute;left:50%;top:50%;width:300px;height:300px;margin:-150px 0 0 -150px;border-radius:50%;
+  background:conic-gradient(from -18deg,rgba(255,40,40,.9) 0 36deg,transparent 36deg);
+  -webkit-mask:radial-gradient(circle,transparent 105px,#000 108px,#000 145px,transparent 148px);
+  mask:radial-gradient(circle,transparent 105px,#000 108px,#000 145px,transparent 148px);animation:fade 1.2s ease-out forwards}
+@keyframes fade{from{opacity:1}to{opacity:0}}
+#vigLow{position:fixed;inset:0;pointer-events:none;opacity:0;box-shadow:inset 0 0 140px 30px rgba(200,0,0,.75);transition:opacity .3s}
+#vigProt{position:fixed;inset:0;pointer-events:none;opacity:0;box-shadow:inset 0 0 100px 10px rgba(80,160,255,.45);transition:opacity .3s}
+#prot{position:fixed;left:0;right:0;top:50px;text-align:center;color:#9cd0ff;font:bold 16px system-ui;text-shadow:0 0 4px #000;display:none}
+#hpwrap{position:fixed;left:20px;bottom:18px;color:#fff;text-shadow:0 0 4px #000}
+#hpnum{font:bold 46px system-ui;line-height:1}#hpnum small{font-size:18px;opacity:.75;margin-left:4px}
+#hpbar{width:240px;height:8px;margin-top:4px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.35);overflow:hidden}
+#hpfill{height:100%;width:100%;background:hsl(120,85%,45%);transition:width .2s linear,background-color .2s linear}
+#score{position:fixed;left:50%;top:10px;transform:translateX(-50%);display:flex;align-items:stretch;color:#fff;font:bold 28px system-ui;text-shadow:0 0 4px #000;min-width:340px}
+#score .sc{flex:1;text-align:center;padding:4px 14px}
+#s1{background:linear-gradient(90deg,transparent,rgba(224,64,64,.55));border-right:4px solid #e04040}
+#s2{background:linear-gradient(270deg,transparent,rgba(64,128,224,.55));border-left:4px solid #4080e0}
+#smid{flex:0 0 130px;text-align:center;font:bold 13px system-ui;letter-spacing:1px;align-self:center;opacity:.85}
+#kd{position:fixed;left:20px;bottom:88px;color:#fff;font:bold 16px system-ui;text-shadow:0 0 4px #000}
 #feed{position:fixed;right:16px;top:16px;color:#fff;font:16px system-ui;text-align:right;text-shadow:0 0 4px #000}
-#dead{position:fixed;inset:0;display:none;align-items:center;justify-content:center;color:#f66;font:bold 40px system-ui;background:rgba(120,0,0,.3);pointer-events:none}
+#feed .mine{color:#ffd23f}
+#ammo{position:fixed;right:20px;bottom:18px;text-align:right;color:#fff;text-shadow:0 0 4px #000}
+#ammoMag{font:bold 54px system-ui;line-height:1}#ammoMag.low{color:#ff6b6b}
+#ammoRes{font:bold 22px system-ui;opacity:.8;margin-left:6px}
+#rwrap{width:160px;height:5px;background:rgba(255,255,255,.25);margin:4px 0 0 auto;display:none}
+#rbar{height:100%;width:0;background:#fff}
+#rtext{font:bold 14px system-ui;color:#ffd23f;display:none;animation:pulse .8s infinite alternate}
+@keyframes pulse{from{opacity:.4}to{opacity:1}}
+#fps{position:fixed;left:8px;top:8px;color:#9f9;font:12px monospace;display:none}
+#dead{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(120,0,0,.3);pointer-events:none}
+.deadbox{text-align:center;color:#fff;pointer-events:auto;text-shadow:0 0 4px #000}
+#deadMsg{font:bold 38px system-ui;color:#ff7777}#deadTimer{font:20px system-ui;margin:6px 0 14px}
+.hint{font-size:14px;opacity:.8;margin-top:6px}
 #board{position:fixed;left:50%;top:20%;transform:translateX(-50%);display:none;background:rgba(0,0,0,.7);color:#fff;padding:16px;border-radius:8px}
-#overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.7);color:#fff}
-#overlay section{display:none;text-align:center}
-#overlay input,#overlay button{font-size:20px;padding:8px 14px;margin:4px;border-radius:6px;border:0}
+/* ---- overlay / menus ---- */
+#overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.72);color:#fff}
+#overlay section{display:none;text-align:center;max-height:94vh;overflow:auto;padding:0 10px}
+#overlay input[type=text],#overlay button{font-size:20px;padding:8px 14px;margin:4px;border-radius:6px;border:0}
 #overlay button{cursor:pointer;background:#ffcc33}#overlay button:disabled{opacity:.4;cursor:default}
+#overlay button.small{font-size:15px;padding:6px 12px;background:#555;color:#fff}
 .col{display:inline-block;vertical-align:top;margin:10px 18px;min-width:180px;text-align:left}
 .t1 h3{color:#ff6b6b}.t2 h3{color:#6bb0ff}#status{color:#ff8080;min-height:1.2em}
+#s-settings{text-align:left !important;min-width:420px}
+#s-settings h1{text-align:center}
+.row{display:flex;align-items:center;gap:10px;margin:7px 0}.row label{width:170px}.row input[type=range]{flex:1}.row output{width:44px;text-align:right}
+.row input[type=color]{width:60px;height:30px;padding:0;border:0;background:none}
+#xhPicker{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.xhBtn{padding:2px !important;margin:0 !important;background:#222 !important;border:3px solid transparent !important}.xhBtn.sel{border-color:#ffcc33 !important}
+#xhPreview{width:120px;height:120px;border-radius:6px;float:right;margin-left:12px}
+h3.sec{margin:14px 0 4px;border-bottom:1px solid #555;padding-bottom:3px}
+#elim{position:fixed;left:0;right:0;top:22%;text-align:center;color:#fff;text-shadow:0 0 6px #000;opacity:0;pointer-events:none}
+#elim span{display:inline-block;background:rgba(200,40,40,.8);padding:4px 14px;font:bold 26px system-ui;margin-right:10px}
+#elim b{font:bold 30px system-ui}
+#elim.show{animation:elim 1.6s ease-out}
+@keyframes elim{0%{opacity:0;transform:scale(1.25)}10%{opacity:1;transform:scale(1)}75%{opacity:1}100%{opacity:0}}
+#slideHint{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);width:170px;text-align:center;color:#fff;font:bold 13px system-ui;text-shadow:0 0 3px #000;opacity:.55;display:none}
+#slideHint.ready{opacity:1}
+#slideBar{height:4px;background:rgba(255,255,255,.25);margin-top:4px}#slideFill{height:100%;width:100%;background:#8fd0ff}
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three/three.module.js"}}</script>
 </head><body>
-<div id="cross"></div><div id="score"></div><div id="hp"></div><div id="feed"></div>
-<div id="dead">You died. Respawning...</div><div id="board"></div>
+<canvas id="cross" width="200" height="200"></canvas>
+<svg id="hit" width="48" height="48" viewBox="-24 -24 48 48"><g stroke="currentColor" stroke-width="3.5" stroke-linecap="round">
+  <line x1="-15" y1="-15" x2="-6" y2="-6"/><line x1="15" y1="-15" x2="6" y2="-6"/><line x1="-15" y1="15" x2="-6" y2="6"/><line x1="15" y1="15" x2="6" y2="6"/></g></svg>
+<div id="dmgs"></div><div id="vigLow"></div><div id="vigProt"></div><div id="prot"></div>
+<div id="score"><div class="sc" id="s1">0</div><div id="smid"></div><div class="sc" id="s2">0</div></div>
+<div id="elim"></div>
+<div id="hpwrap"><div id="hpnum"><span id="hptext">100</span><small>HP</small></div><div id="hpbar"><div id="hpfill"></div></div></div>
+<div id="feed"></div><div id="kd"></div><div id="fps"></div>
+<div id="ammo"><div><span id="ammoMag">0</span><span id="ammoRes">/ 0</span></div>
+  <div id="rwrap"><div id="rbar"></div></div><div id="rtext">RELOADING</div></div>
+<div id="slideHint"><div>[SHIFT] SLIDE</div><div id="slideBar"><div id="slideFill"></div></div></div>
+<div id="dead"><div class="deadbox"><div id="deadMsg">You died</div><div id="deadTimer"></div>
+</div></div>
+<div id="board"></div>
 <div id="overlay">
-  <section id="s-name"><h1>LAN FPS</h1><input id="name" maxlength="16" placeholder="Your name" autocomplete="off">
-    <button id="connect">Connect</button><p id="status"></p></section>
+  <section id="s-name"><h1>LAN FPS</h1><input type="text" id="name" maxlength="16" placeholder="Your name" autocomplete="off">
+    <button id="connect">Connect</button><br><button class="small openSettings">Settings</button><p id="status"></p></section>
   <section id="s-lobby"><h1>Lobby</h1><div id="rosters"></div>
     <button id="joinRed">Join Red</button><button id="joinBlue">Join Blue</button><br>
-    <button id="start">Start match</button><p id="lobbyMsg"></p></section>
-  <section id="s-resume" style="cursor:pointer"><h1>Click to play</h1>
-    <p>WASD move · Space jump · Mouse look · Hold left mouse to shoot · Tab scoreboard</p></section>
+    <button id="start">Start match</button><button class="small openSettings">Settings</button><p id="lobbyMsg"></p></section>
+  <section id="s-resume"><h1>Paused</h1><button id="playBtn">Resume game</button><button class="small openSettings">Settings</button>
+    <p>WASD move · Space jump · Shift slide (while moving)<br>Left mouse shoot · Right mouse aim (ADS) · R reload · Tab scoreboard</p></section>
   <section id="s-end"><h1 id="winText"></h1><div id="endRosters"></div><p>Back to the lobby in a few seconds...</p></section>
+  <section id="s-settings"><h1>Settings</h1>
+    <h3 class="sec">Controls</h3>
+    <div class="row"><label>Mouse sensitivity</label><input type="range" data-key="sens" min="0.1" max="4" step="0.05"><output data-out="sens"></output></div>
+    <div class="row"><label>Invert Y axis</label><input type="checkbox" data-key="invertY"></div>
+    <div class="row"><label>Field of view</label><input type="range" data-key="fov" min="60" max="110" step="1"><output data-out="fov"></output></div>
+    <div class="row"><label>Camera recoil kick</label><input type="range" data-key="recoil" min="0" max="2" step="0.1"><output data-out="recoil"></output></div>
+    <div class="row"><label>Toggle ADS (instead of hold)</label><input type="checkbox" data-key="toggleAds"></div>
+    <div class="row"><label>ADS sensitivity multiplier</label><input type="range" data-key="adsSens" min="0.2" max="1.5" step="0.05"><output data-out="adsSens"></output></div>
+    <div class="row"><label>Weapon bobbing</label><input type="checkbox" data-key="bob"></div>
+    <div class="row"><label>Show FPS</label><input type="checkbox" data-key="showFps"></div>
+    <h3 class="sec">Sound</h3>
+    <div class="row"><label>Master volume</label><input type="range" data-key="volume" min="0" max="1" step="0.05"><output data-out="volume"></output></div>
+    <h3 class="sec">Crosshair: <span id="xhName"></span></h3>
+    <canvas id="xhPreview" width="200" height="200"></canvas>
+    <div id="xhPicker"></div>
+    <div class="row"><label>Size</label><input type="range" data-key="xh.size" min="0.5" max="3" step="0.1"><output data-out="xh.size"></output></div>
+    <div class="row"><label>Thickness</label><input type="range" data-key="xh.thickness" min="1" max="6" step="0.5"><output data-out="xh.thickness"></output></div>
+    <div class="row"><label>Gap / ring size</label><input type="range" data-key="xh.gap" min="0" max="12" step="1"><output data-out="xh.gap"></output></div>
+    <div class="row"><label>Opacity</label><input type="range" data-key="xh.opacity" min="0.2" max="1" step="0.05"><output data-out="xh.opacity"></output></div>
+    <div class="row"><label>Color</label><input type="color" data-key="xh.color"></div>
+    <div style="text-align:center;clear:both"><button id="resetSettings" class="small">Reset to defaults</button><button id="closeSettings">Back</button></div>
+  </section>
 </div>
 <script type="module" src="./src/main.js"></script>
 </body></html>

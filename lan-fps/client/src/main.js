@@ -3,27 +3,53 @@ import { buildWorld } from './world.js';
 import { Player } from './player.js';
 import { connect } from './net.js';
 import { Remotes } from './remote.js';
+import { CONFIG } from './config.js';
+import { settings, initSettingsUI } from './settings.js';
+import { drawCrosshair } from './crosshair.js';
+import { initAudio, setVolume, sfx, reloadSounds } from './audio.js';
+import { ViewModel } from './viewmodel.js';
+import * as hud from './hud.js';
 
+const AD = CONFIG.weapon.ads, SL = CONFIG.player.slide;
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
+renderer.autoClear = false; // we clear by hand: world first, then the gun on top
 document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 200);
+const camera = new THREE.PerspectiveCamera(settings.fov, innerWidth / innerHeight, 0.1, 200);
 const { colliders } = buildWorld(scene);
 const player = new Player(camera, colliders);
 const remotes = new Remotes(scene);
+const vm = new ViewModel(innerWidth / innerHeight);
 player.spawn({ x: 0, z: -20 }); // server assigns the real spawn
 
 const $ = id => document.getElementById(id);
-const overlay = $('overlay'), status = $('status'), nameBox = $('name'), hud = $('hp'), feed = $('feed'), deadBox = $('dead'), board = $('board');
+const overlay = $('overlay'), status = $('status'), nameBox = $('name'), kd = $('kd'), deadBox = $('dead'), board = $('board'), cross = $('cross'), fpsEl = $('fps'), slideHint = $('slideHint');
 try { nameBox.value = localStorage.getItem('name') || ''; } catch {}
 
-let net = null, myId = null, sendTimer = 0, alive = false, firing = false, lastShot = 0, lastUI = 0;
-let S = { ph: 'lobby', players: [], me: null, sc: [0, 0], win: 0 };
+let net = null, myId = null, myName = '', sendTimer = 0, alive = false, firing = false, lastUI = 0;
+let S = { ph: 'lobby', players: [], me: null, sc: [0, 0], win: 0, lim: 20 };
+const W = { mag: 0, res: 0, st: 'idle' };   // my weapon info, sent by the server (ammoUpdate / weaponState)
+let needDraw = false, protUntil = 0, deadUntil = 0, lastFireSend = 0;
+let adsHeld = false, adsToggle = false, wasAds = false, wasSliding = false, fovKick = 0, hintShown = false;
+let settingsOpen = false, stepAcc = 0, frames = 0, fpsT = 0;
 const round = (v, n = 100) => Math.round(v * n) / n;
-const dir = new THREE.Vector3();
+const ease = x => x * x * (3 - 2 * x);
+const dir = new THREE.Vector3(), tmpV = new THREE.Vector3();
 const locked = () => !!document.pointerLockElement;
 
+// ---------- settings ----------
+function applySettings() {
+  camera.fov = settings.fov; camera.updateProjectionMatrix();
+  setVolume(settings.volume);
+  drawCrosshair(cross, settings.xh);
+  fpsEl.style.display = settings.showFps ? 'block' : 'none';
+}
+initSettingsUI($('s-settings'), applySettings);
+document.querySelectorAll('.openSettings').forEach(b => b.onclick = () => { settingsOpen = true; refreshUI(); });
+$('closeSettings').onclick = () => { settingsOpen = false; refreshUI(); };
+
+// ---------- menus ----------
 function rosters(el) { // both team lists with kills/deaths
   el.textContent = '';
   [1, 2].forEach(t => {
@@ -40,7 +66,10 @@ function rosters(el) { // both team lists with kills/deaths
 function section(id) { for (const s of overlay.children) s.style.display = s.id === id ? 'block' : 'none'; }
 function refreshUI() {
   if (locked() && S.ph !== 'playing') document.exitPointerLock();
-  overlay.style.display = locked() && S.ph === 'playing' ? 'none' : 'flex';
+  const playing = locked() && S.ph === 'playing';
+  overlay.style.display = playing && !settingsOpen ? 'none' : 'flex';
+  cross.style.display = playing && alive && player.adsAmt < 0.2 ? 'block' : 'none';
+  if (settingsOpen) return section('s-settings');
   if (!net) return section('s-name');
   if (S.ph === 'ended') {
     $('winText').textContent = S.win ? (S.win === 1 ? 'RED' : 'BLUE') + ' TEAM WINS!' : 'Match over';
@@ -55,72 +84,160 @@ function refreshUI() {
   }
   section('s-resume');
 }
+
+// ---------- effects ----------
+function spatial(x, y, z) { // volume by distance + left/right pan relative to where we look
+  const dx = x - camera.position.x, dz = z - camera.position.z, dist = Math.hypot(dx, y - camera.position.y, dz);
+  return { gain: Math.max(0.05, 1 / (1 + dist * 0.07)), pan: dist > 0.1 ? 0.9 * (dx * Math.cos(player.yaw) - dz * Math.sin(player.yaw)) / dist : 0 };
+}
 function tracer(m) {
-  const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(m.ox, m.oy - 0.25, m.oz), new THREE.Vector3(m.ex, m.ey, m.ez)]);
-  const line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xffee88 }));
-  scene.add(line);
-  setTimeout(() => { scene.remove(line); g.dispose(); }, 80);
+  const o = m.id === myId ? vm.muzzleWorld(camera, tmpV).clone() : new THREE.Vector3(m.o[0], m.o[1] - 0.3, m.o[2]);
+  const g = new THREE.BufferGeometry().setFromPoints([o, new THREE.Vector3(m.end[0], m.end[1], m.end[2])]);
+  const mt = new THREE.LineBasicMaterial({ color: 0xffee88, transparent: true, opacity: 0.8 });
+  const line = new THREE.LineSegments(g, mt); scene.add(line);
+  setTimeout(() => { scene.remove(line); g.dispose(); mt.dispose(); }, 70);
 }
-function feedLine(text) {
-  const d = document.createElement('div'); d.textContent = text; feed.appendChild(d);
-  setTimeout(() => d.remove(), 5000);
-}
+
+// ---------- network messages ----------
 const onMsg = m => {
-  if (m.t === 'welcome') myId = m.id;
+  if (m.t === 'welcome') { myId = m.id; }
   else if (m.t === 'snap') {
     const me = m.players.find(p => p.id === myId) || null;
-    S = { ph: m.ph, players: m.players, me, sc: m.sc, win: m.win };
-    remotes.apply(m.players, myId);
+    S = { ph: m.ph, players: m.players, me, sc: m.sc, win: m.win, lim: m.lim };
+    remotes.apply(m.players, myId, me && me.team);
     alive = !!me && me.alive && m.ph === 'playing';
-    if (me) hud.textContent = `HP ${me.hp}  ·  Kills ${me.k}  ·  Deaths ${me.d}`;
-    $('score').textContent = m.ph === 'playing' ? `RED ${m.sc[0]}  :  ${m.sc[1]} BLUE` : '';
+    if (me) {
+      hud.setHealth(me.hp);
+      kd.textContent = `Kills ${me.k}  ·  Deaths ${me.d}`;
+      hud.setProtection(alive && me.sp ? Math.max(0.1, (protUntil - performance.now()) / 1000) : 0);
+    }
+    if (m.ph === 'playing') hud.setScore(m.sc[0], m.sc[1], m.lim);
+    $('score').style.display = m.ph === 'playing' ? 'flex' : 'none';
     deadBox.style.display = m.ph === 'playing' && me && me.team && !me.alive ? 'flex' : 'none';
     if (performance.now() - lastUI > 250) { lastUI = performance.now(); refreshUI(); }
   }
-  else if (m.t === 'respawn') player.spawn(m);
-  else if (m.t === 'shot') tracer(m);
-  else if (m.t === 'kill') feedLine(`${m.killer} ▸ ${m.victim}`);
+  else if (m.t === 'respawn') { player.spawn(m); needDraw = true; adsHeld = adsToggle = false; protUntil = performance.now() + m.prot * 1000; hud.reloadBar(0); sfx('spawn'); }
+  else if (m.t === 'ammoUpdate') { W.mag = m.mag; W.res = m.res; hud.setAmmo(m.mag, m.res); }
+  else if (m.t === 'weaponState') {
+    if (m.id === myId) {
+      W.st = m.st;
+      if (m.st === 'reloading') { adsToggle = false; vm.startReload(m.dur); hud.reloadBar(m.dur); reloadSounds(m.dur); }
+      else { vm.stopReload(); hud.reloadBar(0); if (m.st === 'idle' && needDraw) { vm.draw(); needDraw = false; } }
+    } else {
+      remotes.weaponState(m);
+      const r = remotes.map.get(m.id);
+      if (r && m.st === 'reloading') reloadSounds(m.dur, spatial(r.root.position.x, 1.2, r.root.position.z));
+    }
+  }
+  else if (m.t === 'shotFired') {
+    tracer(m);
+    if (m.id === myId) { vm.fire(); const R = CONFIG.weapon.recoil; player.kick(R.pitch, R.yaw); sfx('shot'); }
+    else { remotes.flash(m.id); sfx('shot', spatial(m.o[0], m.o[1], m.o[2])); }
+  }
+  else if (m.t === 'hit') {
+    if (m.k === 'dealt') { hud.hitmarker(m.head, m.kill); sfx(m.kill ? 'kill' : m.head ? 'headshot' : 'hit'); if (m.kill && m.victim) hud.eliminated(m.victim); }
+    else { // damage direction: angle of the attacker relative to where I look (0 = ahead, clockwise)
+      const dx = m.ox - player.pos.x, dz = m.oz - player.pos.z, s = Math.sin(player.yaw), c = Math.cos(player.yaw);
+      hud.damageIndicator(Math.atan2(dx * c - dz * s, -dx * s - dz * c)); sfx('hurt');
+    }
+  }
+  else if (m.t === 'kill') hud.feedLine(`${m.killer}${m.head ? ' ☠' : ''} ▸ ${m.victim}`, m.killer === myName);
+  else if (m.t === 'died') {
+    player.die(); sfx('death'); firing = false; adsHeld = adsToggle = false;
+    $('deadMsg').textContent = `Killed by ${m.by}`; deadUntil = performance.now() + m.respawnMs;
+  }
   else if (m.t === 'full' || m.t === 'closed') {
     status.textContent = m.t === 'full' ? 'Server full (10 players max)' : 'Disconnected from server';
-    net = null; remotes.apply([], null); alive = false; refreshUI();
+    net = null; remotes.apply([], null, 0); alive = false; refreshUI();
   }
 };
+
+// ---------- input ----------
 $('connect').onclick = () => {
+  initAudio();
   const name = nameBox.value.trim().slice(0, 16) || 'Player';
   try { localStorage.setItem('name', name); } catch {}
-  status.textContent = '';
+  status.textContent = ''; myName = name;
   if (!net) net = connect(name, onMsg);
   refreshUI();
 };
 $('joinRed').onclick = () => net && net.send({ t: 'team', team: 1 });
 $('joinBlue').onclick = () => net && net.send({ t: 'team', team: 2 });
 $('start').onclick = () => net && net.send({ t: 'start' });
-$('s-resume').onclick = () => renderer.domElement.requestPointerLock();
-document.addEventListener('pointerlockchange', () => { if (!locked()) firing = false; refreshUI(); });
-addEventListener('mousedown', e => { if (e.button === 0) firing = true; });
-addEventListener('mouseup', e => { if (e.button === 0) firing = false; });
-addEventListener('keydown', e => { if (e.code === 'Tab' && S.ph === 'playing') { e.preventDefault(); rosters(board); board.style.display = 'block'; } });
+$('playBtn').onclick = () => { initAudio(); renderer.domElement.requestPointerLock(); };
+document.addEventListener('pointerlockchange', () => { if (!locked()) { firing = false; adsHeld = adsToggle = false; } refreshUI(); });
+addEventListener('pointerdown', () => initAudio());
+addEventListener('contextmenu', e => e.preventDefault()); // right mouse = aim, not a browser menu
+addEventListener('mousedown', e => {
+  if (!locked()) return;
+  if (e.button === 0) firing = true;
+  else if (e.button === 2) { if (settings.toggleAds) adsToggle = !adsToggle; else adsHeld = true; }
+});
+addEventListener('mouseup', e => {
+  if (e.button === 0) firing = false;
+  else if (e.button === 2 && !settings.toggleAds) adsHeld = false;
+});
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.code === 'Tab' && S.ph === 'playing') { e.preventDefault(); rosters(board); board.style.display = 'block'; }
+  if ((e.code === 'Space' || e.code === 'ShiftLeft') && locked()) e.preventDefault();
+  if (!net || e.repeat) return;
+  if (e.code === 'KeyR' && locked() && alive) net.send({ t: 'reload' });
+});
 addEventListener('keyup', e => { if (e.code === 'Tab') board.style.display = 'none'; });
 addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); vm.resize(innerWidth / innerHeight);
 });
+
+function tryFire(t) { // the server decides everything (ammo, cooldown, reload); we just ask every frame while the trigger is held
+  if (!firing || !net || !locked() || !alive || t - lastFireSend < 12) return;
+  if (W.mag === 0 && W.res === 0) { if (t - lastFireSend > 250) sfx('dry'); lastFireSend = t; return; }
+  lastFireSend = t; player.aim(dir);
+  net.send({ t: 'fire', ads: player.adsAmt > 0.5 ? 1 : 0, ox: round(player.pos.x), oy: round(player.pos.y + player.eye), oz: round(player.pos.z),
+    dx: round(dir.x, 1000), dy: round(dir.y, 1000), dz: round(dir.z, 1000) });
+}
+
+// ---------- main loop ----------
 refreshUI();
 let last = performance.now();
 (function loop(t) {
   const dt = Math.min((t - last) / 1000, 0.05); last = t;
+  const wasG = player.onGround;
+  player.adsWant = alive && locked() && W.st !== 'reloading' && (settings.toggleAds ? adsToggle : adsHeld);
   if (locked() && alive) player.update(dt);
-  player.applyCamera();
-  remotes.update(dt);
-  if (net && locked() && alive && firing && t - lastShot >= 100) { // hold the mouse to auto-fire
-    lastShot = t; camera.getWorldDirection(dir);
-    net.send({ t: 'shoot', dx: round(dir.x, 1000), dy: round(dir.y, 1000), dz: round(dir.z, 1000) });
+  if (locked() && alive) { // footsteps + landing thud + slide whoosh
+    if (player.sliding && !wasSliding) sfx('slide');
+    if (player.onGround && !player.sliding) { stepAcc += player.speed * dt; if (stepAcc > 2.2) { stepAcc = 0; sfx('step', { gain: 0.6 }); } }
+    if (!wasG && player.onGround) sfx('land', { gain: 0.8 });
   }
+  wasSliding = player.sliding;
+  player.applyCamera(dt);
+  // camera FOV: zoom while aiming, small widening kick while sliding
+  fovKick += ((player.sliding ? 6 : 0) - fovKick) * Math.min(1, dt * 8);
+  const fov = settings.fov * (1 + (AD.fovMult - 1) * ease(player.adsAmt)) + fovKick;
+  if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  const isAds = player.adsAmt > 0.5; if (isAds !== wasAds) { wasAds = isAds; if (alive) sfx('ads', { gain: 0.6 }); }
+  cross.style.display = locked() && alive && S.ph === 'playing' && player.adsAmt < 0.2 ? 'block' : 'none'; // the sight's red dot replaces the crosshair when aiming
+  remotes.update(dt);
+  if (net) tryFire(t);
   sendTimer += dt;
   if (net && sendTimer > 0.05) { // report our position 20x per second
     sendTimer = 0;
-    net.send({ t: 'state', x: round(player.pos.x), y: round(player.pos.y), z: round(player.pos.z), yaw: round(player.yaw) });
+    net.send({ t: 'state', x: round(player.pos.x), y: round(player.pos.y), z: round(player.pos.z), yaw: round(player.yaw, 1000), pitch: round(player.pitch, 1000),
+      g: player.onGround ? 1 : 0, sl: player.sliding ? 1 : 0, ads: player.adsAmt > 0.5 ? 1 : 0 });
   }
+  if (deadBox.style.display === 'flex') $('deadTimer').textContent = 'Respawning in ' + Math.max(0, (deadUntil - t) / 1000).toFixed(1) + ' s';
+  if (S.me && alive && S.me.sp) hud.setProtection(Math.max(0.1, (protUntil - t) / 1000));
+  vm.visible = alive && S.ph === 'playing';
+  if (vm.visible !== hintShown) { hintShown = vm.visible; slideHint.style.display = hintShown ? 'block' : 'none'; }
+  if (vm.visible) {
+    hud.setSlide(player.slideReady, 1 - player.slideCd / SL.cooldown);
+    vm.update(dt, { moving: player.moving, speed: player.speed, grounded: player.onGround, sliding: player.sliding, ads: player.adsAmt });
+  }
+  renderer.clear();
   renderer.render(scene, camera);
+  if (vm.visible) { renderer.clearDepth(); renderer.render(vm.scene, vm.camera); }
+  frames++; fpsT += dt; if (fpsT >= 0.5) { fpsEl.textContent = Math.round(frames / fpsT) + ' FPS'; frames = 0; fpsT = 0; }
   requestAnimationFrame(loop);
 })(last);
