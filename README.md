@@ -18,10 +18,10 @@ Plain http: no secure-context-only APIs. WebSocket is ws://${location.host}.
 Movement client-simulated, state ~20 Hz; SERVER authoritative for shots/hits/health/ammo/kills/respawns/teams/match state.
 Shared by client+server (no three.js imports): client/src/map.js, config.js (ALL gameplay numbers), combat.js (falloff, raySphere, rayCapsuleY, rayPlayer (slide-aware), randomInCone).
 Testing: only simulated WebSocket clients, node --check, Node tests (Player/ViewModel via a three.js loader hook); real-browser UI must be tested by me.
-Protocol (JSON over WebSocket) - current (M6)
+Protocol (JSON over WebSocket) - current (M6.1)
 
-client->server: join{name}, team{team:1|2}, start, state{x,y,z,yaw,pitch,g,sl,ads}, fire{ads,ox,oy,oz,dx,dy,dz}, reload
-server->client: welcome{id}, full, snap{ph,sc,win,lim,players:[{id,name,team,x,y,z,yaw,pt,hp,alive,k,d,sl,ads,sp}]} @20Hz, respawn{x,z,prot}, shotFired{id,o,end}, hit{k:'dealt'|'taken',dmg,head,kill,victim | ox,oz} (owner/victim only), kill{killer,victim,head}, died{by,head,respawnMs}, ammoUpdate{mag,res} (owner), weaponState{id,st:'reloading'|'idle'|'dead',dur} (all)
+client->server: join{name}, team{team:1|2}, loadout{w:'rifle'|'smg'|'shotgun'} (gun for the NEXT spawn), opts{time,score} (lobby only), start, state{x,y,z,yaw,pitch,g,sl,ads}, fire{ads,ox,oy,oz,dx,dy,dz}, reload
+server->client: welcome{id}, full, snap{ph,sc,win,lim,opt:{time,score},tl (ms left, -1 = no limit),er (ms until end screen closes),players:[{id,name,team,x,y,z,yaw,pt,hp,w,alive,k,d,sl,ads,sp}]} @20Hz, respawn{x,z,prot,w}, shotFired{id,o,end,ends[]}, hit{k:'dealt'|'taken',dmg,head,kill,victim | ox,oz} (owner/victim only), kill{killer,victim,head}, died{by,head,respawnMs}, ammoUpdate{mag,res} (owner), weaponState{id,st:'reloading'|'idle'|'dead',dur} (all)
 
 Code layout (lan-fps/)
 
@@ -60,11 +60,6 @@ Complete files with exact paths + Windows commands; small testable steps; explai
 
 Current status
 
-M6 delivered, awaiting my browser test (two windows): check ADS dot alignment, slide feel/cooldown bar, HUD layout. Open questions: match timer + tie rule? keep the Rifle as the only gun (or SMG like the screenshots)? Next: fix whatever my test finds, then the extras I pick from the Deadshot list, then Milestone 7.
-
-match timer with options
-draw
-what i want is that the guns should be selected in the beginning and be the only usable gun
-then upon death the option to continue the same gun or change the gun
-with slide i mean the player slide
-in the end winning screen, some stuff is not aligned
+M6.1 delivered (lan-fps-m6.1.zip, files to copy over lan-fps/): match timer with lobby options (time 0/3/5/10 min, kill limit 10/20/30), DRAW when time ends level, gun picked in the lobby (Rifle / SMG / Shotgun) and used for the whole life, death screen lets you keep it or press 1/2/3 to change for the next spawn, end screen rebuilt as aligned tables (VICTORY / DEFEAT / DRAW + countdown). Server tested with simulated clients (options, weapons, pellets, timer draw, rematch); browser UI NOT yet tested by me.
+Decisions in M6.1 (change on request): three guns with numbers in config.js weapons{} (SMG 900 rpm 16 dmg, Shotgun 8 pellets x 12 dmg, 80 rpm, mag 6); gun change applies at the next spawn (auto respawn after 3 s stays); anyone in the lobby can change the match options; Shotgun is hold-to-fire (pump rate); end screen has a countdown, not Play Again/Return buttons; Ping column not added (we do not measure ping yet). Test shortcut: env MIN_MS=2000 makes one "minute" 2 s; END_MS shortens the end screen.
+Next: my browser test (two windows): lobby options + gun buttons, death screen keys 1-3, timer in the score bar, end-screen alignment, ADS dot on SMG/Shotgun. Then Milestone 7.

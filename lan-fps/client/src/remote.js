@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CONFIG } from './config.js';
+import { weaponOf } from './config.js';
 
 const COLORS = [0x888888, 0xe04040, 0x4080e0]; // no team, red, blue
 const TAGCOL = ['#ffffff', '#ff8a8a', '#8ac0ff'];
@@ -17,10 +17,10 @@ function nameTag(name, team) {
 }
 
 // Placeholder gun for remote players. Replace with your .glb later (keep userData.flash for the muzzle flash).
-function gunMesh() {
-  const g = new THREE.Group(), len = 0.75;
+function gunMesh(id) {
+  const W = weaponOf(id), g = new THREE.Group(), len = 0.75 * W.len, thick = id === 'shotgun' ? 0.055 : 0.035;
   g.add(new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.1, len * 0.6), mat(0x2a2d33)));
-  const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, len * 0.5), mat(0x555a63)); barrel.position.set(0, 0.02, -len * 0.45); g.add(barrel);
+  const barrel = new THREE.Mesh(new THREE.BoxGeometry(thick, thick, len * 0.5), mat(0x555a63)); barrel.position.set(0, 0.02, -len * 0.45); g.add(barrel);
   const grip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.12, 0.06), mat(0x2a2d33)); grip.position.set(0, -0.09, 0.08); g.add(grip);
   const sight = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.08), mat(0x1a1c20)); sight.position.set(0, 0.075, -0.05); g.add(sight);
   const fm = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
@@ -42,6 +42,7 @@ export class Remotes {
       if (!r) { r = this.create(p); this.map.set(p.id, r); r.root.position.set(p.x, p.y, p.z); r.yaw = p.yaw; }
       r.target.set(p.x, p.y, p.z); r.tyaw = p.yaw; r.pitch = p.pt || 0;
       if (r.team !== p.team) { r.team = p.team; r.body.material.color.setHex(COLORS[p.team]); }
+      if (p.w && r.wid !== p.w) { r.hold.remove(r.gun); r.gun = gunMesh(p.w); r.hold.add(r.gun); r.wid = p.w; } // they picked another gun
       r.tsl = p.sl ? 1 : 0; r.tads = p.ads ? 1 : 0;
       // alive -> dead: play the fall animation; dead -> alive: stand back up
       if (r.alive && !p.alive) { r.deadT = 0; }
@@ -66,7 +67,7 @@ export class Remotes {
     const legs = [-0.2, 0.2].map(x => { const l = new THREE.Mesh(legGeo, mat(0x2b2b3a)); l.position.set(x, 0.8, 0); return l; });
     // aim group pivots at the shoulders: holds both arms and the gun, tilts up/down with the player's pitch
     const aim = new THREE.Group(); aim.position.set(0, 1.35, 0);
-    const gun = gunMesh();
+    const gun = gunMesh(p.w);
     const hold = new THREE.Group(); hold.position.set(0.22, -0.2, -0.3); hold.add(gun);
     const armR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.5), mat(0x3b4a5a)); armR.position.set(0.28, -0.2, -0.2); armR.rotation.y = -0.15;
     const armL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.6), mat(0x3b4a5a)); armL.position.set(-0.05, -0.2, -0.45); armL.rotation.y = 0.35;
@@ -75,7 +76,7 @@ export class Remotes {
     const tag = nameTag(p.name, p.team);
     const root = new THREE.Group(); root.add(tilt, tag);
     this.scene.add(root);
-    const r = { root, tilt, aim, hold, body, legs, gun, tag, team: p.team, target: new THREE.Vector3(), yaw: p.yaw, tyaw: p.yaw, lx: p.x, lz: p.z, walk: 0,
+    const r = { wid: p.w, root, tilt, aim, hold, body, legs, gun, tag, team: p.team, target: new THREE.Vector3(), yaw: p.yaw, tyaw: p.yaw, lx: p.x, lz: p.z, walk: 0,
       alive: p.alive, deadT: p.alive ? -1 : 99, pitch: 0, reload: null, flashT: 0, protect: false, sl: 0, tsl: 0, ads: 0, tads: 0,
       mats: [body.material, head.material, armR.material, armL.material, ...legs.map(l => l.material)] };
     return r;

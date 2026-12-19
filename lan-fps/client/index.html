@@ -26,7 +26,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:syste
 #score .sc{flex:1;text-align:center;padding:4px 14px}
 #s1{background:linear-gradient(90deg,transparent,rgba(224,64,64,.55));border-right:4px solid #e04040}
 #s2{background:linear-gradient(270deg,transparent,rgba(64,128,224,.55));border-left:4px solid #4080e0}
-#smid{flex:0 0 130px;text-align:center;font:bold 13px system-ui;letter-spacing:1px;align-self:center;opacity:.85}
+#smid{flex:0 0 130px;text-align:center;align-self:center}
+#timer{font:bold 26px system-ui;line-height:1;font-variant-numeric:tabular-nums}#timer.low{color:#ff6b6b}
+#limit{font:bold 12px system-ui;letter-spacing:1px;opacity:.8;margin-top:2px}
 #kd{position:fixed;left:20px;bottom:88px;color:#fff;font:bold 16px system-ui;text-shadow:0 0 4px #000}
 #feed{position:fixed;right:16px;top:16px;color:#fff;font:16px system-ui;text-align:right;text-shadow:0 0 4px #000}
 #feed .mine{color:#ffd23f}
@@ -43,6 +45,24 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:syste
 #deadMsg{font:bold 38px system-ui;color:#ff7777}#deadTimer{font:20px system-ui;margin:6px 0 14px}
 .hint{font-size:14px;opacity:.8;margin-top:6px}
 #board{position:fixed;left:50%;top:20%;transform:translateX(-50%);display:none;background:rgba(0,0,0,.7);color:#fff;padding:16px;border-radius:8px}
+/* ---- team tables (lobby, Tab board, end screen): fixed columns so names and numbers line up ---- */
+.teams{display:flex;gap:24px;justify-content:center;align-items:flex-start}
+.team{width:300px;text-align:left}
+.trow{display:grid;grid-template-columns:1fr 52px 52px;align-items:center;padding:5px 12px;font:16px system-ui}
+.team.nostats .trow{grid-template-columns:1fr}
+.trow .tn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trow .tv{text-align:right;font-variant-numeric:tabular-nums}
+.trow.thead{font:bold 20px system-ui;border-radius:6px 6px 0 0}.trow.thead .tv{font-size:14px;opacity:.8}
+.t1 .thead{background:#a82a2a}.t2 .thead{background:#2a5ea8}
+.t1 .tbody{background:rgba(224,64,64,.25)}.t2 .tbody{background:rgba(64,128,224,.25)}
+.tbody:nth-child(even){filter:brightness(1.15)}.tbody.me{outline:2px solid #fff;outline-offset:-2px;font-weight:bold}
+#winText{font:bold 64px system-ui;margin:0 0 18px;letter-spacing:4px}#winText.win{color:#4da3ff}#winText.lose{color:#ff5a5a}#winText.draw{color:#ffd23f}
+/* ---- lobby options + gun buttons ---- */
+.opts{margin:12px 0}.opts label{margin:0 12px;font-size:16px}.opts select{font-size:16px;padding:4px 8px;border-radius:6px;border:0}
+.gunPick{display:flex;gap:10px;justify-content:center;margin:8px 0 14px}
+#overlay .gunBtn,.gunBtn{display:flex;flex-direction:column;align-items:center;width:150px;padding:8px 6px !important;background:#333 !important;color:#fff;border:3px solid transparent !important;border-radius:8px}
+.gunBtn b{font-size:18px}.gunBtn small{font-size:12px;opacity:.75;margin-top:3px}.gunBtn.sel{border-color:#ffcc33 !important;background:#4a4020 !important}
+#dead .gunBtn{cursor:default}
 /* ---- overlay / menus ---- */
 #overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.72);color:#fff}
 #overlay section{display:none;text-align:center;max-height:94vh;overflow:auto;padding:0 10px}
@@ -74,14 +94,15 @@ h3.sec{margin:14px 0 4px;border-bottom:1px solid #555;padding-bottom:3px}
 <svg id="hit" width="48" height="48" viewBox="-24 -24 48 48"><g stroke="currentColor" stroke-width="3.5" stroke-linecap="round">
   <line x1="-15" y1="-15" x2="-6" y2="-6"/><line x1="15" y1="-15" x2="6" y2="-6"/><line x1="-15" y1="15" x2="-6" y2="6"/><line x1="15" y1="15" x2="6" y2="6"/></g></svg>
 <div id="dmgs"></div><div id="vigLow"></div><div id="vigProt"></div><div id="prot"></div>
-<div id="score"><div class="sc" id="s1">0</div><div id="smid"></div><div class="sc" id="s2">0</div></div>
+<div id="score"><div class="sc" id="s1">0</div><div id="smid"><div id="timer"></div><div id="limit"></div></div><div class="sc" id="s2">0</div></div>
 <div id="elim"></div>
 <div id="hpwrap"><div id="hpnum"><span id="hptext">100</span><small>HP</small></div><div id="hpbar"><div id="hpfill"></div></div></div>
 <div id="feed"></div><div id="kd"></div><div id="fps"></div>
 <div id="ammo"><div><span id="ammoMag">0</span><span id="ammoRes">/ 0</span></div>
   <div id="rwrap"><div id="rbar"></div></div><div id="rtext">RELOADING</div></div>
 <div id="slideHint"><div>[SHIFT] SLIDE</div><div id="slideBar"><div id="slideFill"></div></div></div>
-<div id="dead"><div class="deadbox"><div id="deadMsg">You died</div><div id="deadTimer"></div>
+<div id="dead"><div class="deadbox"><div id="deadMsg">Eliminated</div><div id="deadTimer"></div>
+  <div class="hint">Choose your gun for the next life (press 1 / 2 / 3)</div><div class="gunPick"></div>
 </div></div>
 <div id="board"></div>
 <div id="overlay">
@@ -89,10 +110,12 @@ h3.sec{margin:14px 0 4px;border-bottom:1px solid #555;padding-bottom:3px}
     <button id="connect">Connect</button><br><button class="small openSettings">Settings</button><p id="status"></p></section>
   <section id="s-lobby"><h1>Lobby</h1><div id="rosters"></div>
     <button id="joinRed">Join Red</button><button id="joinBlue">Join Blue</button><br>
+    <div class="opts"><label>Time limit <select id="optTime"></select></label><label>Kill limit <select id="optScore"></select></label></div>
+    <h3 class="sec">Your gun</h3><div class="gunPick"></div>
     <button id="start">Start match</button><button class="small openSettings">Settings</button><p id="lobbyMsg"></p></section>
   <section id="s-resume"><h1>Paused</h1><button id="playBtn">Resume game</button><button class="small openSettings">Settings</button>
     <p>WASD move · Space jump · Shift slide (while moving)<br>Left mouse shoot · Right mouse aim (ADS) · R reload · Tab scoreboard</p></section>
-  <section id="s-end"><h1 id="winText"></h1><div id="endRosters"></div><p>Back to the lobby in a few seconds...</p></section>
+  <section id="s-end"><h1 id="winText"></h1><div id="endRosters"></div><p id="endCount" class="hint"></p></section>
   <section id="s-settings"><h1>Settings</h1>
     <h3 class="sec">Controls</h3>
     <div class="row"><label>Mouse sensitivity</label><input type="range" data-key="sens" min="0.1" max="4" step="0.05"><output data-out="sens"></output></div>

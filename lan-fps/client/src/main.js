@@ -3,14 +3,14 @@ import { buildWorld } from './world.js';
 import { Player } from './player.js';
 import { connect } from './net.js';
 import { Remotes } from './remote.js';
-import { CONFIG } from './config.js';
+import { CONFIG, WEAPON_IDS, weaponOf } from './config.js';
 import { settings, initSettingsUI } from './settings.js';
 import { drawCrosshair } from './crosshair.js';
 import { initAudio, setVolume, sfx, reloadSounds } from './audio.js';
 import { ViewModel } from './viewmodel.js';
 import * as hud from './hud.js';
 
-const AD = CONFIG.weapon.ads, SL = CONFIG.player.slide;
+const SL = CONFIG.player.slide;
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.autoClear = false; // we clear by hand: world first, then the gun on top
@@ -27,8 +27,11 @@ const $ = id => document.getElementById(id);
 const overlay = $('overlay'), status = $('status'), nameBox = $('name'), kd = $('kd'), deadBox = $('dead'), board = $('board'), cross = $('cross'), fpsEl = $('fps'), slideHint = $('slideHint');
 try { nameBox.value = localStorage.getItem('name') || ''; } catch {}
 
+let curW = weaponOf(CONFIG.defaultWeapon); // the gun I am holding right now (set on every spawn)
+let myPick = CONFIG.defaultWeapon;          // the gun I chose for my next spawn
+try { const g = localStorage.getItem('lanshots.gun'); if (WEAPON_IDS.includes(g)) myPick = g; } catch {}
 let net = null, myId = null, myName = '', sendTimer = 0, alive = false, firing = false, lastUI = 0;
-let S = { ph: 'lobby', players: [], me: null, sc: [0, 0], win: 0, lim: 20 };
+let S = { ph: 'lobby', players: [], me: null, sc: [0, 0], win: 0, lim: 20, tl: -1, er: 0, opt: { time: CONFIG.match.defaultTime, score: CONFIG.match.defaultScore } };
 const W = { mag: 0, res: 0, st: 'idle' };   // my weapon info, sent by the server (ammoUpdate / weaponState)
 let needDraw = false, protUntil = 0, deadUntil = 0, lastFireSend = 0;
 let adsHeld = false, adsToggle = false, wasAds = false, wasSliding = false, fovKick = 0, hintShown = false;
@@ -50,19 +53,44 @@ document.querySelectorAll('.openSettings').forEach(b => b.onclick = () => { sett
 $('closeSettings').onclick = () => { settingsOpen = false; refreshUI(); };
 
 // ---------- menus ----------
-function rosters(el) { // both team lists with kills/deaths
-  el.textContent = '';
-  [1, 2].forEach(t => {
-    const col = document.createElement('div'); col.className = 'col t' + t;
-    const h = document.createElement('h3'); h.textContent = `${t === 1 ? 'RED' : 'BLUE'}  ${S.sc[t - 1]}`; col.appendChild(h);
-    for (const p of S.players.filter(p => p.team === t)) {
-      const r = document.createElement('div'); r.textContent = `${p.name}   ${p.k}/${p.d}`; col.appendChild(r);
-    }
-    el.appendChild(col);
-  });
-  const w = S.players.filter(p => !p.team).map(p => p.name);
-  if (w.length) { const d = document.createElement('p'); d.textContent = 'No team yet: ' + w.join(', '); el.appendChild(d); }
+function teamTable(t, stats) { // one team: header (name + score) and one aligned row per player (name | K | D)
+  const col = document.createElement('div'); col.className = 'team t' + t + (stats ? '' : ' nostats');
+  const row = (cls, name, k, d) => {
+    const r = document.createElement('div'); r.className = 'trow ' + cls;
+    const n = document.createElement('span'); n.className = 'tn'; n.textContent = name; r.appendChild(n);
+    if (stats) for (const v of [k, d]) { const c = document.createElement('span'); c.className = 'tv'; c.textContent = v; r.appendChild(c); }
+    return r;
+  };
+  col.appendChild(row('thead', `${t === 1 ? 'RED' : 'BLUE'}  ${S.sc[t - 1]}`, 'K', 'D'));
+  for (const p of S.players.filter(p => p.team === t).sort((x, y) => y.k - x.k || x.d - y.d)) {
+    const r = row('tbody' + (p.id === myId ? ' me' : ''), p.name, p.k, p.d); col.appendChild(r);
+  }
+  return col;
 }
+function rosters(el, stats = true) { // both team tables, side by side
+  el.textContent = '';
+  const wrap = document.createElement('div'); wrap.className = 'teams';
+  wrap.append(teamTable(1, stats), teamTable(2, stats)); el.appendChild(wrap);
+  const w = S.players.filter(p => !p.team).map(p => p.name);
+  if (w.length) { const d = document.createElement('p'); d.className = 'hint'; d.textContent = 'No team yet: ' + w.join(', '); el.appendChild(d); }
+}
+function pickGun(id) { // choose the gun for my next spawn (lobby buttons, or keys 1-3 on the death screen)
+  if (!WEAPON_IDS.includes(id)) return;
+  myPick = id; try { localStorage.setItem('lanshots.gun', id); } catch {}
+  if (net) net.send({ t: 'loadout', w: id });
+  renderPickers();
+}
+function renderPickers() {
+  for (const el of document.querySelectorAll('.gunPick')) {
+    el.textContent = '';
+    WEAPON_IDS.forEach((id, i) => {
+      const w = weaponOf(id), b = document.createElement('button'); b.className = 'gunBtn' + (id === myPick ? ' sel' : '');
+      const n = document.createElement('b'); n.textContent = `${i + 1}  ${w.name}`; const d = document.createElement('small'); d.textContent = w.desc;
+      b.append(n, d); b.onclick = () => pickGun(id); el.appendChild(b);
+    });
+  }
+}
+function setGun(id) { curW = weaponOf(id); player.ad = curW.ads; vm.setWeapon(curW.id); } // switch what I am holding (called at spawn)
 function section(id) { for (const s of overlay.children) s.style.display = s.id === id ? 'block' : 'none'; }
 function refreshUI() {
   if (locked() && S.ph !== 'playing') document.exitPointerLock();
@@ -72,11 +100,16 @@ function refreshUI() {
   if (settingsOpen) return section('s-settings');
   if (!net) return section('s-name');
   if (S.ph === 'ended') {
-    $('winText').textContent = S.win ? (S.win === 1 ? 'RED' : 'BLUE') + ' TEAM WINS!' : 'Match over';
-    rosters($('endRosters')); return section('s-end');
+    const myT = S.me && S.me.team, h = $('winText');
+    if (!S.win) { h.textContent = 'DRAW'; h.className = 'draw'; }
+    else if (myT) { h.textContent = S.win === myT ? 'VICTORY' : 'DEFEAT'; h.className = S.win === myT ? 'win' : 'lose'; }
+    else { h.textContent = (S.win === 1 ? 'RED' : 'BLUE') + ' TEAM WINS'; h.className = 'win'; }
+    rosters($('endRosters')); $('endCount').textContent = `Back to the lobby in ${Math.ceil(S.er / 1000)} s`; return section('s-end');
   }
   if (S.ph === 'lobby' || !S.me || !S.me.team) {
-    rosters($('rosters'));
+    rosters($('rosters'), false); renderPickers();
+    for (const [id, v] of [['optTime', S.opt.time], ['optScore', S.opt.score]]) if (document.activeElement !== $(id)) $(id).value = v;
+    for (const id of ['optTime', 'optScore']) $(id).disabled = S.ph !== 'lobby';
     const n = [1, 2].map(t => S.players.filter(p => p.team === t).length);
     $('start').disabled = S.ph !== 'lobby' || !n[0] || !n[1];
     $('lobbyMsg').textContent = S.ph === 'playing' ? 'Match in progress: pick a team to jump in' : (n[0] && n[1] ? '' : 'Need at least 1 player on each team');
@@ -90,20 +123,22 @@ function spatial(x, y, z) { // volume by distance + left/right pan relative to w
   const dx = x - camera.position.x, dz = z - camera.position.z, dist = Math.hypot(dx, y - camera.position.y, dz);
   return { gain: Math.max(0.05, 1 / (1 + dist * 0.07)), pan: dist > 0.1 ? 0.9 * (dx * Math.cos(player.yaw) - dz * Math.sin(player.yaw)) / dist : 0 };
 }
-function tracer(m) {
+function tracer(m) { // one line per pellet (the shotgun sends several end points)
   const o = m.id === myId ? vm.muzzleWorld(camera, tmpV).clone() : new THREE.Vector3(m.o[0], m.o[1] - 0.3, m.o[2]);
-  const g = new THREE.BufferGeometry().setFromPoints([o, new THREE.Vector3(m.end[0], m.end[1], m.end[2])]);
-  const mt = new THREE.LineBasicMaterial({ color: 0xffee88, transparent: true, opacity: 0.8 });
-  const line = new THREE.LineSegments(g, mt); scene.add(line);
-  setTimeout(() => { scene.remove(line); g.dispose(); mt.dispose(); }, 70);
+  for (const e of (m.ends || [m.end])) {
+    const g = new THREE.BufferGeometry().setFromPoints([o, new THREE.Vector3(e[0], e[1], e[2])]);
+    const mt = new THREE.LineBasicMaterial({ color: 0xffee88, transparent: true, opacity: 0.8 });
+    const line = new THREE.LineSegments(g, mt); scene.add(line);
+    setTimeout(() => { scene.remove(line); g.dispose(); mt.dispose(); }, 70);
+  }
 }
 
 // ---------- network messages ----------
 const onMsg = m => {
-  if (m.t === 'welcome') { myId = m.id; }
+  if (m.t === 'welcome') { myId = m.id; net && net.send({ t: 'loadout', w: myPick }); }
   else if (m.t === 'snap') {
     const me = m.players.find(p => p.id === myId) || null;
-    S = { ph: m.ph, players: m.players, me, sc: m.sc, win: m.win, lim: m.lim };
+    S = { ph: m.ph, players: m.players, me, sc: m.sc, win: m.win, lim: m.lim, tl: m.tl, er: m.er, opt: m.opt };
     remotes.apply(m.players, myId, me && me.team);
     alive = !!me && me.alive && m.ph === 'playing';
     if (me) {
@@ -111,13 +146,13 @@ const onMsg = m => {
       kd.textContent = `Kills ${me.k}  ·  Deaths ${me.d}`;
       hud.setProtection(alive && me.sp ? Math.max(0.1, (protUntil - performance.now()) / 1000) : 0);
     }
-    if (m.ph === 'playing') hud.setScore(m.sc[0], m.sc[1], m.lim);
+    if (m.ph === 'playing') hud.setScore(m.sc[0], m.sc[1], m.lim, m.tl);
     $('score').style.display = m.ph === 'playing' ? 'flex' : 'none';
     deadBox.style.display = m.ph === 'playing' && me && me.team && !me.alive ? 'flex' : 'none';
     if (performance.now() - lastUI > 250) { lastUI = performance.now(); refreshUI(); }
   }
-  else if (m.t === 'respawn') { player.spawn(m); needDraw = true; adsHeld = adsToggle = false; protUntil = performance.now() + m.prot * 1000; hud.reloadBar(0); sfx('spawn'); }
-  else if (m.t === 'ammoUpdate') { W.mag = m.mag; W.res = m.res; hud.setAmmo(m.mag, m.res); }
+  else if (m.t === 'respawn') { setGun(m.w); player.spawn(m); needDraw = true; adsHeld = adsToggle = false; protUntil = performance.now() + m.prot * 1000; hud.reloadBar(0); sfx('spawn'); }
+  else if (m.t === 'ammoUpdate') { W.mag = m.mag; W.res = m.res; hud.setAmmo(m.mag, m.res, curW.mag); }
   else if (m.t === 'weaponState') {
     if (m.id === myId) {
       W.st = m.st;
@@ -131,7 +166,7 @@ const onMsg = m => {
   }
   else if (m.t === 'shotFired') {
     tracer(m);
-    if (m.id === myId) { vm.fire(); const R = CONFIG.weapon.recoil; player.kick(R.pitch, R.yaw); sfx('shot'); }
+    if (m.id === myId) { vm.fire(); const R = curW.recoil; player.kick(R.pitch, R.yaw); sfx('shot'); }
     else { remotes.flash(m.id); sfx('shot', spatial(m.o[0], m.o[1], m.o[2])); }
   }
   else if (m.t === 'hit') {
@@ -144,13 +179,21 @@ const onMsg = m => {
   else if (m.t === 'kill') hud.feedLine(`${m.killer}${m.head ? ' ☠' : ''} ▸ ${m.victim}`, m.killer === myName);
   else if (m.t === 'died') {
     player.die(); sfx('death'); firing = false; adsHeld = adsToggle = false;
-    $('deadMsg').textContent = `Killed by ${m.by}`; deadUntil = performance.now() + m.respawnMs;
+    $('deadMsg').textContent = `Eliminated by ${m.by}`; renderPickers(); deadUntil = performance.now() + m.respawnMs;
   }
   else if (m.t === 'full' || m.t === 'closed') {
     status.textContent = m.t === 'full' ? 'Server full (10 players max)' : 'Disconnected from server';
     net = null; remotes.apply([], null, 0); alive = false; refreshUI();
   }
 };
+
+// ---------- lobby options ----------
+for (const [id, list, fmt] of [['optTime', CONFIG.match.timeMinutes, v => v ? v + ' min' : 'No limit'], ['optScore', CONFIG.match.scoreLimits, v => v + ' kills']]) {
+  for (const v of list) { const o = document.createElement('option'); o.value = v; o.textContent = fmt(v); $(id).appendChild(o); }
+}
+const sendOpts = () => net && net.send({ t: 'opts', time: Number($('optTime').value), score: Number($('optScore').value) });
+$('optTime').onchange = $('optScore').onchange = sendOpts;
+renderPickers();
 
 // ---------- input ----------
 $('connect').onclick = () => {
@@ -182,6 +225,7 @@ addEventListener('keydown', e => {
   if (e.code === 'Tab' && S.ph === 'playing') { e.preventDefault(); rosters(board); board.style.display = 'block'; }
   if ((e.code === 'Space' || e.code === 'ShiftLeft') && locked()) e.preventDefault();
   if (!net || e.repeat) return;
+  if (/^Digit[1-9]$/.test(e.code) && deadBox.style.display === 'flex') pickGun(WEAPON_IDS[Number(e.code.slice(5)) - 1]); // death screen: 1 / 2 / 3 = gun for the next life
   if (e.code === 'KeyR' && locked() && alive) net.send({ t: 'reload' });
 });
 addEventListener('keyup', e => { if (e.code === 'Tab') board.style.display = 'none'; });
@@ -215,7 +259,7 @@ let last = performance.now();
   player.applyCamera(dt);
   // camera FOV: zoom while aiming, small widening kick while sliding
   fovKick += ((player.sliding ? 6 : 0) - fovKick) * Math.min(1, dt * 8);
-  const fov = settings.fov * (1 + (AD.fovMult - 1) * ease(player.adsAmt)) + fovKick;
+  const fov = settings.fov * (1 + (curW.ads.fovMult - 1) * ease(player.adsAmt)) + fovKick;
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
   const isAds = player.adsAmt > 0.5; if (isAds !== wasAds) { wasAds = isAds; if (alive) sfx('ads', { gain: 0.6 }); }
   cross.style.display = locked() && alive && S.ph === 'playing' && player.adsAmt < 0.2 ? 'block' : 'none'; // the sight's red dot replaces the crosshair when aiming

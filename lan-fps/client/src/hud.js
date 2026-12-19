@@ -4,7 +4,7 @@ import { CONFIG } from './config.js';
 const $ = id => document.getElementById(id);
 const els = { fill: $('hpfill'), hpText: $('hptext'), vigLow: $('vigLow'), vigProt: $('vigProt'), prot: $('prot'),
   ammoMag: $('ammoMag'), ammoRes: $('ammoRes'), rbar: $('rbar'), rtext: $('rtext'),
-  s1: $('s1'), s2: $('s2'), smid: $('smid'), elim: $('elim'), slideFill: $('slideFill'), slideHint: $('slideHint'),
+  s1: $('s1'), s2: $('s2'), timer: $('timer'), limit: $('limit'), elim: $('elim'), slideFill: $('slideFill'), slideHint: $('slideHint'),
   hit: $('hit'), dmgs: $('dmgs'), feed: $('feed') };
 
 // Health bar: width = HP%, color slides green -> yellow -> red (hue 120 -> 60 -> 0)
@@ -20,12 +20,14 @@ export function setProtection(secLeft) { // secLeft <= 0 hides it
   els.prot.style.display = on ? 'block' : 'none'; els.vigProt.style.opacity = on ? '1' : '0';
   if (on) els.prot.textContent = `SPAWN PROTECTION ${secLeft.toFixed(1)}s`;
 }
-export function setAmmo(mag, res) {
+export function setAmmo(mag, res, magSize = 30) {
   els.ammoMag.textContent = mag; els.ammoRes.textContent = '/ ' + res;
-  els.ammoMag.classList.toggle('low', mag <= Math.ceil(CONFIG.weapon.mag * 0.25));
+  els.ammoMag.classList.toggle('low', mag <= Math.ceil(magSize * 0.25));
 }
-export function setScore(red, blue, limit) { // top-center scoreboard
-  els.s1.textContent = red; els.s2.textContent = blue; els.smid.textContent = limit ? 'FIRST TO ' + limit : '';
+export function setScore(red, blue, limit, timeLeftMs = -1) { // top-center scoreboard; timeLeftMs -1 = no time limit
+  els.s1.textContent = red; els.s2.textContent = blue; els.limit.textContent = limit ? 'FIRST TO ' + limit : '';
+  if (timeLeftMs < 0) els.timer.textContent = '';
+  else { const t = Math.ceil(timeLeftMs / 1000); els.timer.textContent = Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); els.timer.classList.toggle('low', t <= 30); }
 }
 export function setSlide(ready, cooldownFrac) { // ready: true = can slide now; cooldownFrac 0..1 = how much of the cooldown is done
   els.slideHint.classList.toggle('ready', ready);

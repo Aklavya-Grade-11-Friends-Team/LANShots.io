@@ -25,19 +25,37 @@ export const CONFIG = {
   range: 100,              // max ray length (m)
   originMaxOffset: 2.0,    // how far (m) the client's reported eye may be from the server's last known position
   spread: { recoverTime: 0.3, heatMax: 1.5 }, // heat (extra degrees) from sustained fire, decays to 0 in recoverTime
-  // The ONE gun. (Later: replace buildGun() in viewmodel.js and gunMesh() in remote.js with your .glb model.)
-  weapon: {
-    name: 'Rifle', auto: true, rpm: 600, dmg: 22, headMult: 2.0,
-    mag: 30, reserve: 120, reload: 2.2,
-    spread: { stand: 0.5, move: 1.5, air: 3.0, slide: 2.0 }, heatPerShot: 0.12, // degrees (cone half-angle)
-    falloff: { start: 30, end: 70, min: 0.7 },
-    recoil: { pitch: 0.012, yaw: 0.004 },   // radians of camera kick per shot (visual only)
-    ads: {
-      time: 0.16,           // seconds to aim down sights
-      fovMult: 0.65,        // camera FOV is multiplied by this when fully aimed (smaller = more zoom)
-      spreadMult: 0.35,     // spread is multiplied by this while aimed (server-side)
-      speedMult: 0.65,      // walking speed multiplier while aimed
-      recoilMult: 0.6,      // camera kick multiplier while aimed
+  // Match options (the lobby lets players pick one of each; 0 minutes = no time limit)
+  match: { timeMinutes: [0, 3, 5, 10], defaultTime: 5, scoreLimits: [10, 20, 30], defaultScore: 20 },
+  // Guns: each player picks ONE before the match and can only use that gun until they die (then keep it or change it).
+  // Change any number here: damage, rpm, spread (degrees), range falloff (m), pellets (shotgun fires several rays per shot).
+  defaultWeapon: 'rifle',
+  weapons: {
+    rifle: {
+      id: 'rifle', name: 'Rifle', desc: 'Balanced, good at all ranges', auto: true, rpm: 600, dmg: 22, headMult: 2.0, pellets: 1,
+      mag: 30, reserve: 120, reload: 2.2, len: 1.0,
+      spread: { stand: 0.5, move: 1.5, air: 3.0, slide: 2.0 }, heatPerShot: 0.12,
+      falloff: { start: 30, end: 70, min: 0.7 },
+      recoil: { pitch: 0.012, yaw: 0.004 },
+      ads: { time: 0.16, fovMult: 0.65, spreadMult: 0.35, speedMult: 0.65, recoilMult: 0.6 },
+    },
+    smg: {
+      id: 'smg', name: 'SMG', desc: 'Fast fire, weak at range', auto: true, rpm: 900, dmg: 16, headMult: 1.8, pellets: 1,
+      mag: 40, reserve: 160, reload: 1.8, len: 0.7,
+      spread: { stand: 0.8, move: 1.8, air: 3.5, slide: 1.8 }, heatPerShot: 0.1,
+      falloff: { start: 15, end: 45, min: 0.5 },
+      recoil: { pitch: 0.008, yaw: 0.004 },
+      ads: { time: 0.12, fovMult: 0.8, spreadMult: 0.5, speedMult: 0.8, recoilMult: 0.7 },
+    },
+    shotgun: {
+      id: 'shotgun', name: 'Shotgun', desc: 'Deadly up close, slow reload', auto: true, rpm: 80, dmg: 12, headMult: 1.5, pellets: 8,
+      mag: 6, reserve: 30, reload: 2.6, len: 0.85,
+      spread: { stand: 4.0, move: 5.0, air: 6.0, slide: 4.5 }, heatPerShot: 0,
+      falloff: { start: 8, end: 25, min: 0.15 },
+      recoil: { pitch: 0.05, yaw: 0.01 },
+      ads: { time: 0.18, fovMult: 0.85, spreadMult: 0.6, speedMult: 0.8, recoilMult: 0.7 },
     },
   },
 };
+export const WEAPON_IDS = Object.keys(CONFIG.weapons);
+export const weaponOf = id => CONFIG.weapons[id] || CONFIG.weapons[CONFIG.defaultWeapon];

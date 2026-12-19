@@ -3,10 +3,9 @@
 // (mag, slide, lhand, muzzle, dot) so the animations keep working.
 // ADS: the red dot of the sight sits at local (0, DOT_Y, *). Aiming moves the gun so that point is exactly at the screen center.
 import * as THREE from 'three';
-import { CONFIG } from './config.js';
+import { weaponOf } from './config.js';
 import { settings } from './settings.js';
 
-const AD = CONFIG.weapon.ads;
 const mat = c => new THREE.MeshLambertMaterial({ color: c });
 const DARK = 0x2a2d33, METAL = 0x555a63, SKIN = 0xd9a77c, SLEEVE = 0x3b4a5a, CREAM = 0xcdbfa3;
 const box = (w, h, d, c, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c)); m.position.set(x, y, z); return m; };
@@ -14,22 +13,31 @@ const cyl = (r, len, c, x, y, z) => { const m = new THREE.Mesh(new THREE.Cylinde
 const DOT_Y = 0.088; // height of the sight's red dot above the gun origin
 const HIP = { x: 0.2, y: -0.22, z: -0.32 }, ADS_POS = { x: 0, y: -DOT_Y, z: -0.27 };
 
-function buildGun() {
+// Look of each gun (placeholder boxes): len shortens/lengthens the front part, body = main colour, barrelR = barrel thickness.
+// The sight (and so the ADS alignment) is identical on every gun.
+const STYLE = {
+  rifle:   { body: DARK,     barrelR: 0.014 },
+  smg:     { body: 0x3a3f55, barrelR: 0.012 },
+  shotgun: { body: 0x5a3f2a, barrelR: 0.022 },
+};
+function buildGun(id) {
+  const st = STYLE[id] || STYLE.rifle, L = weaponOf(id).len, B = st.body;
+  const fz = z => z < -0.3 ? -0.3 + (z + 0.3) * L : z; // squeeze / stretch everything in front of the receiver
   const g = new THREE.Group(), parts = {};
-  g.add(box(0.06, 0.09, 0.42, DARK, 0, 0, -0.18), box(0.07, 0.07, 0.2, METAL, 0, 0, -0.5), cyl(0.014, 0.3, METAL, 0, 0.02, -0.7),
-    box(0.05, 0.1, 0.2, DARK, 0, -0.01, 0.14), box(0.04, 0.1, 0.05, DARK, 0, -0.09, 0.02));
+  g.add(box(0.06, 0.09, 0.42, B, 0, 0, -0.18), box(0.07, 0.07, 0.2 * L, METAL, 0, 0, fz(-0.5)), cyl(st.barrelR, 0.3 * L, METAL, 0, 0.02, fz(-0.7)),
+    box(0.05, 0.1, 0.2, B, 0, -0.01, 0.14), box(0.04, 0.1, 0.05, B, 0, -0.09, 0.02));
   // holographic sight: base, two side walls, top bar (open window in the middle) + a red dot
   g.add(box(0.05, 0.012, 0.08, DARK, 0, 0.051, -0.1), box(0.008, 0.045, 0.07, DARK, -0.025, 0.078, -0.1), box(0.008, 0.045, 0.07, DARK, 0.025, 0.078, -0.1),
     box(0.058, 0.008, 0.07, DARK, 0, 0.104, -0.1));
   const dot = new THREE.Mesh(new THREE.SphereGeometry(0.0022, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2a2a, depthTest: false }));
   dot.position.set(0, DOT_Y, -0.12); dot.renderOrder = 10; g.add(dot); parts.dot = dot;
   parts.mag = box(0.04, 0.15, 0.07, METAL, 0, -0.11, -0.14); parts.mag.rotation.x = 0.15;
-  parts.slide = box(0.03, 0.03, 0.09, METAL, 0.04, 0.03, -0.1); parts.muzzleZ = -0.86;
+  parts.slide = box(0.03, 0.03, 0.09, METAL, 0.04, 0.03, -0.1); parts.muzzleZ = fz(-0.86);
   g.add(parts.mag, parts.slide);
   // hands + sleeves (left hand supports the front, right hand holds the grip)
   const rh = new THREE.Group(); rh.add(box(0.055, 0.06, 0.08, SKIN, 0, -0.1, 0.03), box(0.06, 0.06, 0.3, SLEEVE, 0.02, -0.15, 0.22)); rh.children[1].rotation.x = -0.35; g.add(rh);
   const lh = new THREE.Group(); lh.add(box(0.06, 0.055, 0.09, SKIN, 0, -0.035, 0), box(0.06, 0.06, 0.34, SLEEVE, -0.07, -0.1, 0.2)); lh.children[1].rotation.set(-0.25, -0.35, 0);
-  lh.position.set(0, 0, -0.45); g.add(lh); parts.lhand = lh; parts.lhandBase = lh.position.clone();
+  lh.position.set(0, 0, fz(-0.45)); g.add(lh); parts.lhand = lh; parts.lhandBase = lh.position.clone();
   const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0.02, parts.muzzleZ); g.add(muzzle); parts.muzzle = muzzle;
   parts.magBase = parts.mag.position.clone(); parts.slideBase = parts.slide.position.clone();
   // muzzle flash: two crossed additive quads
@@ -49,13 +57,14 @@ export class ViewModel {
     this.camera = new THREE.PerspectiveCamera(60, aspect, 0.01, 10); // fixed FOV: the gun does not zoom with the world camera
     this.scene.add(new THREE.AmbientLight(0xffffff, 1.6)); const dl = new THREE.DirectionalLight(0xffffff, 1.4); dl.position.set(1, 2, 1); this.scene.add(dl);
     this.root = new THREE.Group(); this.scene.add(this.root);
-    this.gun = buildGun(); this.root.add(this.gun.group);
+    this.gun = buildGun('rifle'); this.root.add(this.gun.group);
     this.visible = false;
     this.kick = 0; this.slideT = 0; this.flashT = 0;
     this.reload = null;   // { t, dur }
     this.draw_ = null;    // { t, dur } raise animation after spawning
     this.bob = 0; this.time = 0; this.tiltCur = 0; this.slideCur = 0; this.ads = 0;
   }
+  setWeapon(id) { this.root.remove(this.gun.group); this.gun = buildGun(id); this.root.add(this.gun.group); this.reload = null; this.kick = 0; this.slideT = 0; } // swap the model (called on every spawn)
   resize(aspect) { this.camera.aspect = aspect; this.camera.updateProjectionMatrix(); }
   // --- events from the network layer ---
   draw() { this.reload = null; this.draw_ = { t: 0, dur: 0.45 }; this.visible = true; } // raise after spawning
