@@ -83,7 +83,9 @@ function pickGun(id) { // choose the gun for my next spawn (lobby buttons, or ke
 function renderPickers() {
   for (const el of document.querySelectorAll('.gunPick')) {
     el.textContent = '';
-    WEAPON_IDS.forEach((id, i) => {
+    const lobbyPicker = el.closest('#s-lobby') !== null;
+    const ids = lobbyPicker ? WEAPON_IDS : WEAPON_IDS.slice(0, 3);
+    ids.forEach((id, i) => {
       const w = weaponOf(id), b = document.createElement('button'); b.className = 'gunBtn' + (id === myPick ? ' sel' : '');
       const n = document.createElement('b'); n.textContent = `${i + 1}  ${w.name}`; const d = document.createElement('small'); d.textContent = w.desc;
       b.append(n, d); b.onclick = () => pickGun(id); el.appendChild(b);

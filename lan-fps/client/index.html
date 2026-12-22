@@ -88,33 +88,52 @@ h3.sec{margin:14px 0 4px;border-bottom:1px solid #555;padding-bottom:3px}
 #slideHint.ready{opacity:1}
 #slideBar{height:4px;background:rgba(255,255,255,.25);margin-top:4px}#slideFill{height:100%;width:100%;background:#8fd0ff}
 :root{--ink:#0a1230;--ink2:#121f4d;--ink3:#1b2d6b;--blue:#2f6bff;--blued:#1237a8;--red:#ff3b4e;--redd:#a6122a;--yel:#ffd21f;--mute:#9fb3ee}
-html,body{background:radial-gradient(circle at 50% 35%,var(--ink3),var(--ink) 70%) !important;font-family:Barlow,Inter,Arial,sans-serif}
+*{box-sizing:border-box}
+html,body{background:radial-gradient(circle at 50% 40%,var(--ink3),var(--ink) 70%)!important;font-family:Barlow,Arial,sans-serif;color:#fff}
+.b{position:relative}
 #overlay{background:linear-gradient(105deg,var(--redd) 0 30%,transparent 30% 70%,var(--blued) 70%),radial-gradient(circle at 50% 40%,var(--ink3),var(--ink) 70%)}
-#overlay section{max-width:min(1100px,94vw);width:min(1100px,94vw);max-height:90vh;border-top:8px solid transparent;border-image:linear-gradient(90deg,var(--red) 0 33%,var(--yel) 33% 66%,var(--blue) 66%) 1;background:rgba(10,18,48,.58);box-shadow:0 24px 80px rgba(0,0,0,.45);padding:26px 36px}
-#overlay section h1,#overlay section h2{font-family:Impact,"Arial Black",sans-serif;text-transform:uppercase;font-style:italic;letter-spacing:1px}
-#overlay input[type=text]{background:var(--ink);border:3px solid var(--blue);color:#fff;text-transform:uppercase;clip-path:polygon(12px 0,100% 0,calc(100% - 12px) 100%,0 100%)}
-#overlay button,#overlay .gunBtn{height:52px;border:3px solid transparent!important;border-radius:0;clip-path:polygon(12px 0,100% 0,calc(100% - 12px) 100%,0 100%);text-transform:uppercase;font-weight:900}
-#overlay button{background:var(--ink3)!important;color:#fff}
-#overlay #start,#overlay #connect,#overlay #playBtn{background:var(--yel)!important;color:var(--ink)!important}
-#overlay button#joinRed{background:var(--red)!important}#overlay button#joinBlue{background:var(--blue)!important}
-.gunPick{gap:10px}.gunBtn{width:150px!important;height:auto!important;background:var(--ink3)!important;border:0!important;padding:12px 8px!important}.gunBtn.sel{background:var(--yel)!important;color:var(--ink);border:0!important}
-.opts select{background:var(--ink);color:#fff;border:2px solid var(--ink3)}
-.teams{gap:10px}.team{width:300px}.trow.thead{border-radius:0}.t1 .thead{background:var(--red)}.t2 .thead{background:var(--blue)}
-.tbody{border-left:8px solid transparent}.t1 .tbody{background:rgba(10,18,48,.85);border-left-color:var(--red)}.t2 .tbody{background:rgba(10,18,48,.85);border-left-color:var(--blue)}
-#score{top:18px;align-items:center;text-shadow:none;font-family:Impact,"Arial Black",sans-serif}
-#score .sc{width:130px;height:46px;line-height:38px;clip-path:polygon(14px 0,100% 0,calc(100% - 14px) 100%,0 100%)}
-#smid{background:var(--ink);height:54px;padding:4px 12px;clip-path:polygon(10px 0,100% 0,calc(100% - 10px) 100%,0 100%)}
-#s1{background:var(--red)!important;border:0!important}#s2{background:var(--blue)!important;border:0!important}
-#hpwrap{left:36px;bottom:34px}#hpnum{font-family:Impact,"Arial Black",sans-serif;font-size:96px;color:var(--yel)}
-#hpnum small{font-family:Arial,sans-serif}#hpbar{width:440px;height:26px;border:0;background:rgba(10,18,48,.8);clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 100%,0 100%)}
+#overlay:before{content:"";position:absolute;left:0;right:0;top:0;height:8px;background:linear-gradient(90deg,var(--red) 0 33%,var(--yel) 33% 66%,var(--blue) 66%)}
+#overlay section{max-width:1280px;width:min(1280px,94vw);max-height:94vh;overflow:hidden;border:0;border-radius:0;background:transparent;padding:36px 56px;color:#fff}
+#overlay section h1{font:italic 800 64px "Arial Black",Impact,sans-serif;line-height:.95;text-transform:uppercase;letter-spacing:.02em}
+#s-name{margin:auto;width:440px!important;text-align:center}
+#s-name h1{font-size:128px;color:#fff;text-shadow:0 0 30px rgba(10,18,48,.8)}
+#s-name h1:after{content:"";}
+#s-name .logo{font:italic 800 96px "Arial Black",Impact,sans-serif;line-height:.95;text-transform:uppercase;letter-spacing:.02em;margin-bottom:22px}
+#s-name .logo b{color:var(--yel)}
+#name{height:68px;width:440px!important;margin:0!important;background:var(--ink)!important;border:3px solid var(--blue)!important;color:#fff;font:800 30px "Arial Narrow",Impact,sans-serif!important;padding:12px 18px!important;text-transform:uppercase!important;clip-path:polygon(12px 0,100% 0,calc(100% - 12px) 100%,0 100%)}
+#overlay button{height:56px;border:0!important;border-radius:0!important;background:var(--ink3)!important;color:#fff!important;font:800 24px "Arial Narrow",Impact,sans-serif!important;text-transform:uppercase;letter-spacing:.04em;clip-path:polygon(14px 0,100% 0,calc(100% - 14px) 100%,0 100%)}
+#overlay button.small{height:44px;font-size:18px!important}
+#overlay #connect,#overlay #start,#overlay #playBtn,#overlay #closeSettings{background:var(--yel)!important;color:var(--ink)!important}
+#joinRed{background:var(--red)!important}#joinBlue{background:var(--blue)!important}
+#s-lobby h1{text-align:left}
+#s-lobby{padding:20px 56px!important}
+#s-lobby h1{margin:0 0 16px}
+#s-lobby .opts{margin:10px 0!important}
+#s-lobby h3.sec{margin:8px 0 4px!important}
+#s-lobby .gunPick{margin:6px 0 10px!important}
+.teams{width:100%;gap:0}.team{width:300px}.trow{grid-template-columns:1fr 52px 52px;padding:12px 24px!important;font:800 28px "Arial Narrow",Impact,sans-serif!important;text-transform:uppercase;border-left:8px solid var(--ink3)}
+.trow.thead{font-size:40px!important;border-radius:0!important;padding:12px 24px!important}.trow.thead .tv{font-size:16px}
+.t1 .thead{background:var(--red)!important}.t2 .thead{background:var(--blue)!important}.t1 .tbody,.t2 .tbody{background:rgba(10,18,48,.85)!important}.tbody.me{outline:3px solid var(--yel)!important;outline-offset:-3px}
+.opts{margin:24px 0!important}.opts label{font-weight:700;color:var(--mute)}.opts select{height:44px;background:var(--ink)!important;border:2px solid var(--ink3)!important;color:#fff;border-radius:0!important;font:800 22px "Arial Narrow",Impact,sans-serif}
+.gunPick{display:flex!important;gap:10px!important}.gunBtn{width:150px!important;height:auto!important;padding:10px 0!important;background:var(--ink3)!important;border:0!important;border-radius:0!important;clip-path:polygon(10px 0,100% 0,calc(100% - 10px) 100%,0 100%)}
+.gunBtn b{font:800 26px "Arial Narrow",Impact,sans-serif!important;text-transform:uppercase}.gunBtn small{font:600 13px Arial!important}.gunBtn.sel{background:var(--yel)!important;border:0!important;color:var(--ink)}
+#score{top:18px;align-items:stretch;text-shadow:none!important;font:800 46px "Arial Narrow",Impact,sans-serif;min-width:410px}
+#score .sc{width:130px;padding:4px 0!important;line-height:38px;clip-path:polygon(14px 0,100% 0,calc(100% - 14px) 100%,0 100%)}
+#s1{background:var(--red)!important;border-right:0!important}#s2{background:var(--blue)!important;border-left:0!important}
+#smid{background:var(--ink)!important;width:150px!important;clip-path:polygon(10px 0,100% 0,calc(100% - 10px) 100%,0 100%)}#timer{font-size:46px!important}#limit{font-size:16px!important}
+#hpwrap{left:36px!important;bottom:34px!important}#hpnum{font:800 96px "Arial Narrow",Impact,sans-serif!important;color:var(--yel);line-height:.85}
+#hpnum small{font:700 18px Arial!important}#hpbar{width:440px!important;height:26px!important;border:0!important;background:rgba(10,18,48,.8)!important;clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 100%,0 100%)}
 #hpfill{background:var(--yel)!important;box-shadow:0 0 14px var(--yel)}
-#ammo{right:36px;bottom:34px}#ammoMag{font-family:Impact,"Arial Black",sans-serif;font-size:96px}#ammoRes{display:none}
-#fps{left:18px;top:18px;padding:5px 10px;background:rgba(10,18,48,.88);border-left:4px solid var(--yel)}
-#dead{background:linear-gradient(180deg,rgba(166,18,42,.94),rgba(10,18,48,.96) 80%)}
-#deadMsg{font-family:Impact,"Arial Black",sans-serif;font-size:64px;font-style:italic;color:#fff}
-#feed{top:84px}.deadbox .gunBtn{height:76px!important}
-#s-settings{min-width:min(760px,94vw)!important;text-align:left!important}#closeSettings{background:var(--yel)!important;color:var(--ink)!important}
-@media(max-width:800px){#overlay section{width:96vw;padding:18px 10px}.teams{gap:4px}.team{width:auto}.gunBtn{width:120px!important}#hpwrap{left:12px}#hpbar{width:260px}#ammo{right:12px}}
+#ammo{right:36px!important;bottom:34px!important}#ammoMag{font:800 96px "Arial Narrow",Impact,sans-serif!important}
+#ammoRes{display:none}#rwrap{width:440px!important}
+#fps{left:18px!important;top:18px!important;padding:5px 10px;background:rgba(10,18,48,.88);border-left:4px solid var(--yel)}
+#feed{right:24px!important;top:84px!important}.feed .mine{color:#fff!important}
+#dead{background:linear-gradient(180deg,rgba(166,18,42,.94),var(--ink) 80%)}
+#deadMsg{font:italic 800 120px "Arial Narrow",Impact,sans-serif!important;color:#fff}
+#dead .gunBtn{height:76px!important;width:150px!important}
+#s-settings{min-width:min(900px,94vw)!important;text-align:left!important;background:var(--ink)!important;border-top:8px solid var(--yel)!important}
+#s-settings h1{text-align:left}.row{border-bottom:2px solid var(--ink3);padding:10px 0}.row label{font-size:18px}h3.sec{color:var(--yel)}
+@media(max-width:800px){#overlay section{width:96vw;padding:18px 10px}.team{width:auto}.gunBtn{width:120px!important}#hpwrap{left:12px!important}#hpbar{width:260px!important}#ammo{right:12px!important}}
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three/three.module.js"}}</script>
 </head><body>
@@ -130,11 +149,11 @@ html,body{background:radial-gradient(circle at 50% 35%,var(--ink3),var(--ink) 70
   <div id="rwrap"><div id="rbar"></div></div><div id="rtext">RELOADING</div></div>
 <div id="slideHint"><div>[SHIFT] SLIDE</div><div id="slideBar"><div id="slideFill"></div></div></div>
 <div id="dead"><div class="deadbox"><div id="deadMsg">Eliminated</div><div id="deadTimer"></div>
-  <div class="hint">Choose a gun (1 / 2 / 3 / 4) or press Space to respawn now</div><div class="gunPick"></div>
+  <div class="hint">Choose your gun for the next life (press 1 / 2 / 3)</div><div class="gunPick"></div>
 </div></div>
 <div id="board"></div>
 <div id="overlay">
-  <section id="s-name"><h1>LAN FPS</h1><input type="text" id="name" maxlength="16" placeholder="Your name" autocomplete="off">
+  <section id="s-name"><div class="logo">LAN<b>Shots</b></div><input type="text" id="name" maxlength="16" placeholder="Your name" autocomplete="off">
     <button id="connect">Connect</button><br><button class="small openSettings">Settings</button><p id="status"></p></section>
   <section id="s-lobby"><h1>Lobby</h1><div id="rosters"></div>
     <button id="joinRed">Join Red</button><button id="joinBlue">Join Blue</button><br>
