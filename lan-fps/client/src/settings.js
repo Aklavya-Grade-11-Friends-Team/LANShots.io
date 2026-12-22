@@ -3,7 +3,7 @@ import { XH_STYLES, drawCrosshair } from './crosshair.js';
 
 const KEY = 'lanshots.settings.v1'; // new settings added later automatically get their default (see the merge below)
 export const DEFAULTS = {
-  sens: 1.0, invertY: false, fov: 75, volume: 0.6, recoil: 1.0, bob: true, showFps: false, toggleAds: false, adsSens: 0.7,
+  sens: 1.0, invertY: false, fov: 75, volume: 0.6, recoil: 1.0, bob: true, showFps: true, toggleAds: false, adsSens: 0.7, aimAssist: 20,
   xh: { style: 0, size: 1, thickness: 3, gap: 6, color: '#ffffff', opacity: 1 },
 };
 const clone = o => JSON.parse(JSON.stringify(o));

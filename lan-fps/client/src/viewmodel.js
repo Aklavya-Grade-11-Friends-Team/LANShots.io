@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { weaponOf } from './config.js';
 import { settings } from './settings.js';
+import { GLTFLoader } from '../lib/three/GLTFLoader.js';
 
 const mat = c => new THREE.MeshLambertMaterial({ color: c });
 const DARK = 0x2a2d33, METAL = 0x555a63, SKIN = 0xd9a77c, SLEEVE = 0x3b4a5a, CREAM = 0xcdbfa3;
@@ -45,6 +46,19 @@ function buildGun(id) {
   const flash = new THREE.Group(); flash.add(new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.22), fm));
   const f2 = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.22), fm); f2.rotation.z = Math.PI / 4; flash.add(f2);
   flash.position.copy(muzzle.position); flash.visible = false; g.add(flash); parts.flash = flash;
+  const files = {
+    rifle: 'Assault Rifle.glb',
+    smg: 'Submachine Gun.glb',
+    shotgun: 'Shotgun.glb',
+    sniper: 'Sniper Rifle.glb',
+  };
+  if (files[id]) new GLTFLoader().load(`./assets/models/${files[id]}`, gltf => {
+    const model = gltf.scene;
+    model.scale.setScalar(id === 'smg' ? 0.7 : id === 'sniper' ? 0.9 : 0.8);
+    model.rotation.y = Math.PI;
+    model.position.set(0, -0.02, -0.12);
+    g.add(model);
+  }, undefined, err => console.warn('Weapon model could not be loaded', err));
   return { group: g, parts };
 }
 

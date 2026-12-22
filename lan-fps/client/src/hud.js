@@ -21,7 +21,8 @@ export function setProtection(secLeft) { // secLeft <= 0 hides it
   if (on) els.prot.textContent = `SPAWN PROTECTION ${secLeft.toFixed(1)}s`;
 }
 export function setAmmo(mag, res, magSize = 30) {
-  els.ammoMag.textContent = mag; els.ammoRes.textContent = '/ ' + res;
+  els.ammoMag.textContent = mag;
+  els.ammoRes.textContent = '';
   els.ammoMag.classList.toggle('low', mag <= Math.ceil(magSize * 0.25));
 }
 export function setScore(red, blue, limit, timeLeftMs = -1) { // top-center scoreboard; timeLeftMs -1 = no time limit

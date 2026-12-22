@@ -51,7 +51,7 @@ function rerollSpawns() { // hidden spawn points, re-randomised every 8 s, never
 rerollSpawns(); setInterval(rerollSpawns, 8000);
 
 // ---------------- weapon: state machine (idle | firing | reloading | dead) ----------------
-const fullAmmo = p => { const W = wOf(p); p.mag = W.mag; p.res = W.reserve; };
+const fullAmmo = p => { const W = wOf(p); p.mag = W.mag; p.res = 0; };
 const sendAmmo = p => send(p, { t: 'ammoUpdate', mag: p.mag, res: p.res });
 function setState(p, st, durSec = 0, now = Date.now()) { // changes the weapon state and tells everyone (for animations)
   p.st = st; p.until = now + durSec * 1000;
@@ -59,13 +59,13 @@ function setState(p, st, durSec = 0, now = Date.now()) { // changes the weapon s
 }
 function startReload(p, now) {
   const W = wOf(p);
-  if (p.mag >= W.mag || p.res <= 0 || p.st === 'reloading') return;
+  if (p.mag >= W.mag || p.st === 'reloading') return;
   p.ads = 0; // reloading cancels aiming
   setState(p, 'reloading', W.reload, now);
 }
 function stepReload(p, now) {
-  const W = wOf(p); // called when the reload timer ends
-  const take = Math.min(W.mag - p.mag, p.res); p.mag += take; p.res -= take; sendAmmo(p);
+  const W = wOf(p); // infinite ammunition: reload refills only the magazine
+  p.mag = W.mag; p.res = 0; sendAmmo(p);
   setState(p, 'idle', 0, now);
 }
 
@@ -93,6 +93,31 @@ function fire(p, m, now) {
   const len = Math.hypot(m.dx, m.dy, m.dz);
   if (!(len > 0) || !Number.isFinite(len)) return;
   const dir = { x: m.dx / len, y: m.dy / len, z: m.dz / len };
+  // Optional client-side assistance: bend the authoritative ray a little toward the closest
+  // enemy within 3 degrees. The setting is 0-100 and is defaulted to 20% by the client.
+  const assist = Math.max(0, Math.min(100, Number(m.assist) || 0)) / 100;
+  let targetDir = null, targetScore = 1;
+  if (assist > 0) {
+    for (const q of players.values()) {
+      if (q === p || !q.alive || q.team === p.team) continue;
+      const tx = q.x - o.x, ty = q.y + P.eye - o.y, tz = q.z - o.z;
+      const tl = Math.hypot(tx, ty, tz);
+      if (!tl) continue;
+      const dot = (tx * dir.x + ty * dir.y + tz * dir.z) / tl;
+      const angle = Math.acos(Math.max(-1, Math.min(1, dot)));
+      if (angle < 3 * Math.PI / 180 && angle < targetScore) {
+        targetScore = angle;
+        targetDir = { x: tx / tl, y: ty / tl, z: tz / tl };
+      }
+    }
+  }
+  if (targetDir) {
+    dir.x += (targetDir.x - dir.x) * assist;
+    dir.y += (targetDir.y - dir.y) * assist;
+    dir.z += (targetDir.z - dir.z) * assist;
+    const dl = Math.hypot(dir.x, dir.y, dir.z);
+    dir.x /= dl; dir.y /= dl; dir.z /= dl;
+  }
   const o = resolveOrigin(p, m);
 
   const interval = 60000 / W.rpm;
@@ -127,8 +152,17 @@ function fire(p, m, now) {
   broadcast({ t: 'shotFired', id: p.id, o: [r2(o.x), r2(o.y), r2(o.z)], end: ends[0], ends });
   for (const [victim, h] of hits) {
     if (!victim.alive) continue; // already killed by an earlier victim's kill in this same loop (cannot happen, but safe)
-    victim.hp -= h.dmg; victim.lastDamage = now;
-    const dead = victim.hp <= 0;
+    let dead = false;
+    if (W.id === 'sniper') {
+      if (h.head) { victim.hp = 0; dead = true; }
+      else {
+        victim.hp = victim.hp > 10 ? 10 : victim.hp;
+        dead = victim.hp <= 0;
+      }
+    } else {
+      victim.hp -= h.dmg; dead = victim.hp <= 0;
+    }
+    victim.lastDamage = now;
     send(p, { t: 'hit', k: 'dealt', dmg: r2(h.dmg), head: h.head, kill: dead, victim: dead ? victim.name : undefined });
     send(victim, { t: 'hit', k: 'taken', dmg: r2(h.dmg), ox: r2(p.x), oz: r2(p.z) });
     if (dead) killPlayer(victim, p, h.head, now);
@@ -137,6 +171,7 @@ function fire(p, m, now) {
 
 function killPlayer(v, killer, head, now) {
   v.alive = false; v.hp = 0; v.d++; killer.k++; score[killer.team - 1]++;
+  killer.hp = Math.min(P.maxHp, killer.hp + P.maxHp * 0.25);
   v.st = 'dead'; v.until = 0; v.sl = 0; v.ads = 0;
   broadcast({ t: 'weaponState', id: v.id, st: 'dead', dur: 0 });
   broadcast({ t: 'kill', killer: killer.name, victim: v.name, head });
@@ -155,7 +190,7 @@ function respawn(p) { // choose the spawn farthest from living enemies; full hea
   }
   const now = Date.now();
   p.wid = p.nextWid; // the gun picked in the lobby / on the death screen
-  Object.assign(p, { x: best.x, y: 0, z: best.z, hp: P.maxHp, alive: true, heat: 0, nextShot: 0, sl: 0, ads: 0,
+  Object.assign(p, { x: best.x, y: 0, z: best.z, hp: P.maxHp, alive: true, heat: 0, nextShot: 0, sl: 0, cr: 0, ads: 0,
     lastDamage: -1e9, protectUntil: now + P.spawnProtect * 1000, lastMove: 0, air: false });
   fullAmmo(p);
   send(p, { t: 'respawn', x: best.x, z: best.z, prot: P.spawnProtect, w: p.wid });
@@ -182,7 +217,7 @@ const wss = new WebSocketServer({ server });
 wss.on('connection', ws => {
   if (players.size >= MAX_PLAYERS) { ws.send(JSON.stringify({ t: 'full' })); return ws.close(); }
   const p = { id: nextId++, name: '', team: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, hp: P.maxHp, alive: false, k: 0, d: 0, ws,
-    wid: CONFIG.defaultWeapon, nextWid: CONFIG.defaultWeapon, respawnTimer: null, mag: 0, res: 0, sl: 0, ads: 0, st: 'dead', until: 0, nextShot: 0, heat: 0, lastDamage: -1e9, protectUntil: 0, lastMove: 0, air: false };
+    wid: CONFIG.defaultWeapon, nextWid: CONFIG.defaultWeapon, respawnTimer: null, mag: 0, res: 0, sl: 0, ads: 0, st: 'dead', until: 0, nextShot: 0, heat: 0,     lastDamage: -1e9, protectUntil: 0, lastMove: 0, air: false, cr: 0 };
   players.set(p.id, p);
   send(p, { t: 'welcome', id: p.id });
   ws.on('message', raw => {
@@ -207,11 +242,16 @@ wss.on('connection', ws => {
     } else if (m.t === 'state' && p.alive) {
       if (Number.isFinite(m.x) && Number.isFinite(m.z) && Math.hypot(m.x - p.x, m.z - p.z) > 0.04) p.lastMove = now;
       for (const k of ['x', 'y', 'z', 'yaw', 'pitch']) if (Number.isFinite(m[k])) p[k] = m[k];
-      p.air = !m.g; p.sl = m.sl ? 1 : 0; p.ads = m.ads && p.st !== 'reloading' ? 1 : 0;
+      p.air = !m.g; p.sl = m.sl ? 1 : 0; p.cr = m.cr ? 1 : 0; p.ads = m.ads && p.st !== 'reloading' ? 1 : 0;
     } else if (m.t === 'fire') {
       fire(p, m, now);
     } else if (m.t === 'reload') {
       if (p.alive && phase === 'playing') startReload(p, now);
+    } else if (m.t === 'respawn') {
+      if (phase === 'playing' && p.team && !p.alive) {
+        clearTimeout(p.respawnTimer);
+        respawn(p);
+      }
     }
   });
   ws.on('close', () => {
@@ -243,7 +283,7 @@ setInterval(() => {
 setInterval(() => { // 20 snapshots per second
   const now = Date.now();
   const list = named().map(p => ({ id: p.id, name: p.name, team: p.team, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pt: p.pitch,
-    hp: Math.ceil(p.hp), w: p.wid, alive: p.alive, k: p.k, d: p.d, sl: p.sl, ads: p.ads, sp: now < p.protectUntil ? 1 : 0 }));
+    hp: Math.ceil(p.hp), w: p.wid, alive: p.alive, k: p.k, d: p.d, sl: p.sl, cr: p.cr, ads: p.ads, sp: now < p.protectUntil ? 1 : 0 }));
   broadcast({ t: 'snap', ph: phase, sc: score, win: winner, lim: opts.score, opt: opts,
     tl: phase === 'playing' && matchEnd ? Math.max(0, matchEnd - now) : -1, // ms left on the match timer (-1 = no time limit)
     er: phase === 'ended' ? Math.max(0, endReturn - now) : 0,               // ms until the end screen returns to the lobby

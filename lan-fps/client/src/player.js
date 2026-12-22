@@ -10,7 +10,7 @@ export class Player {
     this.cam = camera; this.cols = colliders;
     this.pos = new THREE.Vector3(); this.vy = 0; this.yaw = 0; this.pitch = 0;
     this.onGround = false; this.keys = {}; this.r = 0.4; this.h = 1.7; this.eye = PL.eye;
-    this.moving = false; this.speed = 0;
+    this.moving = false; this.speed = 0; this.crouching = false;
     this.kickP = 0; this.kickY = 0;       // visual-only recoil (does NOT change where bullets go)
     this.dead = false; this.deadT = 0;    // death camera
     // sliding
@@ -31,7 +31,11 @@ export class Player {
     this.pos.set(p.x, 0, p.z); this.vy = 0; this.yaw = Math.atan2(p.x, p.z); this.pitch = 0; this.dead = false; this.deadT = 0; this.kickP = this.kickY = 0; // face map center
     this.endSlide(false); this.slideCd = 0; this.adsAmt = 0; this.eye = PL.eye; this.h = 1.7;
   }
-  kick(pitch, yaw) { const m = 1 + (this.ad.recoilMult - 1) * ease(this.adsAmt); this.kickP += pitch * m; this.kickY += yaw * m * (Math.random() * 2 - 1); }
+  kick(pitch, yaw) {
+    const m = 1 + (this.ad.recoilMult - 1) * ease(this.adsAmt);
+    this.kickP = Math.max(-0.18, Math.min(0.18, this.kickP + pitch * m));
+    this.kickY = Math.max(-0.12, Math.min(0.12, this.kickY + yaw * m * (Math.random() * 2 - 1)));
+  }
   die() { this.dead = true; this.deadT = 0; this.endSlide(false); this.adsWant = false; }
   aim(out) { // exact aim direction from yaw/pitch (no recoil kick) - this is what the server gets
     const cp = Math.cos(this.pitch);
@@ -84,12 +88,15 @@ export class Player {
     const dy = this.vy * dt; this.pos.y += dy; this.onGround = false;
     if (this.hits()) { if (this.vy < 0) this.onGround = true; this.pos.y -= dy; this.vy = 0; }
     if (this.pos.y <= 0) { this.pos.y = 0; this.vy = 0; this.onGround = true; }
+    this.crouching = this.onGround && !this.sliding && !this.moving;
+    if (this.crouching) { this.h = 1.05; } else if (!this.sliding) { this.h = 1.7; }
   }
   applyCamera(dt = 0) {
     // ADS animates toward adsWant; camera height eases between standing and sliding
     const step = dt / this.ad.time;
     this.adsAmt = Math.max(0, Math.min(1, this.adsAmt + (this.adsWant && !this.dead ? step : -step)));
-    this.eye += ((this.sliding ? SL.eye : PL.eye) - this.eye) * Math.min(1, dt * 16);
+    const targetEye = this.sliding ? SL.eye : (this.crouching ? 1.05 : PL.eye);
+    this.eye += (targetEye - this.eye) * Math.min(1, dt * 16);
     this.kickP *= Math.exp(-9 * dt); this.kickY *= Math.exp(-9 * dt); // recoil eases back
     const ks = settings.recoil;
     let y = this.pos.y + this.eye, roll = this.sliding ? 0.035 : 0, pitch = this.pitch + this.kickP * ks;

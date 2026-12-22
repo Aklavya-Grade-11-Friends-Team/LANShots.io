@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { weaponOf } from './config.js';
+import { GLTFLoader } from '../lib/three/GLTFLoader.js';
 
 const COLORS = [0x888888, 0xe04040, 0x4080e0]; // no team, red, blue
 const TAGCOL = ['#ffffff', '#ff8a8a', '#8ac0ff'];
@@ -26,6 +27,13 @@ function gunMesh(id) {
   const fm = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   const flash = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.3), fm); flash.position.set(0, 0.02, -len * 0.7 - 0.1); flash.visible = false; g.add(flash);
   g.userData.flash = flash;
+  const files = { rifle: 'Assault Rifle.glb', smg: 'Submachine Gun.glb', shotgun: 'Shotgun.glb', sniper: 'Sniper Rifle.glb' };
+  if (files[id]) new GLTFLoader().load(`./assets/models/${files[id]}`, gltf => {
+    const model = gltf.scene;
+    model.scale.setScalar(id === 'smg' ? 0.7 : id === 'sniper' ? 0.9 : 0.8);
+    model.rotation.y = Math.PI;
+    g.add(model);
+  }, undefined, err => console.warn('Remote weapon model could not be loaded', err));
   return g;
 }
 
@@ -43,7 +51,7 @@ export class Remotes {
       r.target.set(p.x, p.y, p.z); r.tyaw = p.yaw; r.pitch = p.pt || 0;
       if (r.team !== p.team) { r.team = p.team; r.body.material.color.setHex(COLORS[p.team]); }
       if (p.w && r.wid !== p.w) { r.hold.remove(r.gun); r.gun = gunMesh(p.w); r.hold.add(r.gun); r.wid = p.w; } // they picked another gun
-      r.tsl = p.sl ? 1 : 0; r.tads = p.ads ? 1 : 0;
+      r.tsl = p.sl ? 1 : 0; r.tcr = p.cr ? 1 : 0; r.tads = p.ads ? 1 : 0;
       // alive -> dead: play the fall animation; dead -> alive: stand back up
       if (r.alive && !p.alive) { r.deadT = 0; }
       if (!r.alive && p.alive) { r.deadT = -1; r.root.position.set(p.x, p.y, p.z); r.reload = null; }
@@ -77,8 +85,18 @@ export class Remotes {
     const root = new THREE.Group(); root.add(tilt, tag);
     this.scene.add(root);
     const r = { wid: p.w, root, tilt, aim, hold, body, legs, gun, tag, team: p.team, target: new THREE.Vector3(), yaw: p.yaw, tyaw: p.yaw, lx: p.x, lz: p.z, walk: 0,
-      alive: p.alive, deadT: p.alive ? -1 : 99, pitch: 0, reload: null, flashT: 0, protect: false, sl: 0, tsl: 0, ads: 0, tads: 0,
+      alive: p.alive, deadT: p.alive ? -1 : 99, pitch: 0, reload: null, flashT: 0, protect: false, sl: 0, tsl: 0, cr: 0, tcr: 0, ads: 0, tads: 0,
       mats: [body.material, head.material, armR.material, armL.material, ...legs.map(l => l.material)] };
+    const characters = ['Adventurer.glb','Astronaut.glb','Beach Character.glb','Casual Character.glb','Farmer.glb','Hoodie Character.glb','King.glb','Punk.glb','Swat.glb','Worker.glb'];
+    const hash = [...(p.name || 'Player')].reduce((n, c) => (n + c.charCodeAt(0)) >>> 0, 0);
+    new GLTFLoader().load(`./assets/models/Characters/${characters[hash % characters.length]}`, gltf => {
+      const model = gltf.scene;
+      model.scale.setScalar(0.9);
+      model.position.y = 0;
+      tilt.add(model);
+      body.visible = false; head.visible = false; legs.forEach(leg => { leg.visible = false; });
+      armR.visible = false; armL.visible = false;
+    }, undefined, err => console.warn('Character model could not be loaded', err));
     return r;
   }
   update(dt) {
@@ -102,8 +120,8 @@ export class Remotes {
       } else { r.tilt.rotation.x = 0; r.root.visible = true; r.tag.visible = true; }
 
       // slide = crouched/squashed body (matches the lower server hitbox), ADS = gun pulled toward the center
-      r.sl += (r.tsl - r.sl) * k; r.ads += (r.tads - r.ads) * k;
-      const crouch = r.alive ? r.sl : 0;
+      r.sl += (r.tsl - r.sl) * k; r.cr += (r.tcr - r.cr) * k; r.ads += (r.tads - r.ads) * k;
+      const crouch = r.alive ? Math.max(r.sl, r.cr) : 0;
       r.tilt.scale.y = 1 - 0.38 * crouch; r.tag.position.y = 2.3 - 0.85 * crouch;
       if (crouch > 0.05) { r.legs[0].rotation.x = r.legs[1].rotation.x = -0.9 * crouch; }
 

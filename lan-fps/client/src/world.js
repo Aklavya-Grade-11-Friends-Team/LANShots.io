@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BOXES, toAABB } from './map.js';
+import { GLTFLoader } from '../lib/three/GLTFLoader.js';
 
 export function buildWorld(scene) {
   scene.background = new THREE.Color(0x87a7c4);
@@ -16,5 +17,18 @@ export function buildWorld(scene) {
     m.position.set(x, h / 2, z);
     scene.add(m);
   }
+  // Optional supplied map model. Placeholder geometry remains available as a visible
+  // fallback and as the server-authoritative collision layout.
+  const loader = new GLTFLoader();
+  loader.load('./assets/models/Map.glb', gltf => {
+    const map = gltf.scene;
+    map.traverse(child => {
+      if (child.isMesh) {
+        child.receiveShadow = true;
+        child.castShadow = true;
+      }
+    });
+    scene.add(map);
+  }, undefined, err => console.warn('Map model could not be loaded', err));
   return { colliders: BOXES.map(toAABB) };
 }

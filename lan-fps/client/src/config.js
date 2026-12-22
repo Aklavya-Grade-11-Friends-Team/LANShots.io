@@ -3,8 +3,8 @@
 export const CONFIG = {
   player: {
     maxHp: 100,
-    regenDelay: 5,          // seconds without taking damage before regen starts
-    regenPerSec: 8,         // slow regen
+    regenDelay: 4,          // seconds without taking damage before regen starts
+    regenPerSec: 4,         // health restored per second
     spawnProtect: 3,        // seconds of invulnerability after spawning
     endProtectOnFire: true, // firing a shot ends spawn protection early
     respawnMs: 3000,
@@ -54,6 +54,14 @@ export const CONFIG = {
       falloff: { start: 8, end: 25, min: 0.15 },
       recoil: { pitch: 0.05, yaw: 0.01 },
       ads: { time: 0.18, fovMult: 0.85, spreadMult: 0.6, speedMult: 0.8, recoilMult: 0.7 },
+    },
+    sniper: {
+      id: 'sniper', name: 'Sniper', desc: 'One headshot, 10 HP body shots', auto: false, rpm: 40, dmg: 90, headMult: 20,
+      mag: 5, reserve: 0, reload: 3.0, len: 1.25,
+      spread: { stand: 0.12, move: 1.2, air: 2.5, slide: 1.0 }, heatPerShot: 0.05,
+      falloff: { start: 80, end: 100, min: 1 },
+      recoil: { pitch: 0.09, yaw: 0.012 },
+      ads: { time: 0.22, fovMult: 0.45, spreadMult: 0.15, speedMult: 0.55, recoilMult: 0.35 },
     },
   },
 };

@@ -49,7 +49,8 @@ export function rayCapsuleY(o, d, x, y0, y1, z, r) {
 // p.sl = 1 while the player is sliding: head and body are lower, so they are a smaller target.
 export function rayPlayer(o, d, p) {
   const P = CONFIG.player, S = P.slide;
-  const headY = p.sl ? S.headY : P.headY, bodyY1 = p.sl ? S.bodyY1 : P.bodyY1;
+  const headY = p.sl ? S.headY : (p.cr ? 1.05 : P.headY);
+  const bodyY1 = p.sl ? S.bodyY1 : (p.cr ? 0.8 : P.bodyY1);
   const th = raySphere(o, d, { x: p.x, y: p.y + headY, z: p.z }, P.headR);
   const tb = rayCapsuleY(o, d, p.x, p.y + P.bodyY0, p.y + bodyY1, p.z, P.bodyR);
   if (th === null && tb === null) return null;

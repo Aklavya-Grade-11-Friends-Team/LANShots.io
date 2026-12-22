@@ -222,10 +222,12 @@ addEventListener('mouseup', e => {
 });
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT') return;
+  if (e.code === 'Backquote') { e.preventDefault(); settings.showFps = !settings.showFps; applySettings(); return; }
   if (e.code === 'Tab' && S.ph === 'playing') { e.preventDefault(); rosters(board); board.style.display = 'block'; }
   if ((e.code === 'Space' || e.code === 'ShiftLeft') && locked()) e.preventDefault();
   if (!net || e.repeat) return;
-  if (/^Digit[1-9]$/.test(e.code) && deadBox.style.display === 'flex') pickGun(WEAPON_IDS[Number(e.code.slice(5)) - 1]); // death screen: 1 / 2 / 3 = gun for the next life
+  if (/^Digit[1-9]$/.test(e.code) && deadBox.style.display === 'flex') pickGun(WEAPON_IDS[Number(e.code.slice(5)) - 1]); // death screen: number keys choose the next gun
+  if (e.code === 'Space' && deadBox.style.display === 'flex') net.send({ t: 'respawn' });
   if (e.code === 'KeyR' && locked() && alive) net.send({ t: 'reload' });
 });
 addEventListener('keyup', e => { if (e.code === 'Tab') board.style.display = 'none'; });
@@ -236,9 +238,12 @@ addEventListener('resize', () => {
 
 function tryFire(t) { // the server decides everything (ammo, cooldown, reload); we just ask every frame while the trigger is held
   if (!firing || !net || !locked() || !alive || t - lastFireSend < 12) return;
-  if (W.mag === 0 && W.res === 0) { if (t - lastFireSend > 250) sfx('dry'); lastFireSend = t; return; }
+  if (W.mag === 0) {
+    if (W.st !== 'reloading' && t - lastFireSend > 250) { net.send({ t: 'reload' }); sfx('dry'); lastFireSend = t; }
+    return;
+  }
   lastFireSend = t; player.aim(dir);
-  net.send({ t: 'fire', ads: player.adsAmt > 0.5 ? 1 : 0, ox: round(player.pos.x), oy: round(player.pos.y + player.eye), oz: round(player.pos.z),
+  net.send({ t: 'fire', ads: player.adsAmt > 0.5 ? 1 : 0, assist: settings.aimAssist, ox: round(player.pos.x), oy: round(player.pos.y + player.eye), oz: round(player.pos.z),
     dx: round(dir.x, 1000), dy: round(dir.y, 1000), dz: round(dir.z, 1000) });
 }
 
@@ -269,7 +274,7 @@ let last = performance.now();
   if (net && sendTimer > 0.05) { // report our position 20x per second
     sendTimer = 0;
     net.send({ t: 'state', x: round(player.pos.x), y: round(player.pos.y), z: round(player.pos.z), yaw: round(player.yaw, 1000), pitch: round(player.pitch, 1000),
-      g: player.onGround ? 1 : 0, sl: player.sliding ? 1 : 0, ads: player.adsAmt > 0.5 ? 1 : 0 });
+      g: player.onGround ? 1 : 0, sl: player.sliding ? 1 : 0, cr: player.crouching ? 1 : 0, ads: player.adsAmt > 0.5 ? 1 : 0 });
   }
   if (deadBox.style.display === 'flex') $('deadTimer').textContent = 'Respawning in ' + Math.max(0, (deadUntil - t) / 1000).toFixed(1) + ' s';
   if (S.me && alive && S.me.sp) hud.setProtection(Math.max(0.1, (protUntil - t) / 1000));
