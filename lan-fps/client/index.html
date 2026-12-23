@@ -1,191 +1,60 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><title>LAN FPS</title>
-<style>
-html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:system-ui,sans-serif;user-select:none}
-/* ---- HUD ---- */
-#cross{position:fixed;left:50%;top:50%;width:200px;height:200px;margin:-100px 0 0 -100px;pointer-events:none;display:none}
-#hit{position:fixed;left:50%;top:50%;margin:-24px 0 0 -24px;opacity:0;pointer-events:none}
-#hit.norm{color:#fff;animation:hm .18s ease-out}
-#hit.head{color:#ffd23f;animation:hm .25s ease-out}
-#hit.kill{color:#ff3b3b;animation:hm .5s ease-out}
-@keyframes hm{0%{opacity:1;transform:scale(1.35)}100%{opacity:0;transform:scale(1)}}
-#dmgs{position:fixed;inset:0;pointer-events:none}
-.dmg{position:absolute;left:50%;top:50%;width:300px;height:300px;margin:-150px 0 0 -150px;border-radius:50%;
-  background:conic-gradient(from -18deg,rgba(255,40,40,.9) 0 36deg,transparent 36deg);
-  -webkit-mask:radial-gradient(circle,transparent 105px,#000 108px,#000 145px,transparent 148px);
-  mask:radial-gradient(circle,transparent 105px,#000 108px,#000 145px,transparent 148px);animation:fade 1.2s ease-out forwards}
-@keyframes fade{from{opacity:1}to{opacity:0}}
-#vigLow{position:fixed;inset:0;pointer-events:none;opacity:0;box-shadow:inset 0 0 140px 30px rgba(200,0,0,.75);transition:opacity .3s}
-#vigProt{position:fixed;inset:0;pointer-events:none;opacity:0;box-shadow:inset 0 0 100px 10px rgba(80,160,255,.45);transition:opacity .3s}
-#prot{position:fixed;left:0;right:0;top:50px;text-align:center;color:#9cd0ff;font:bold 16px system-ui;text-shadow:0 0 4px #000;display:none}
-#hpwrap{position:fixed;left:20px;bottom:18px;color:#fff;text-shadow:0 0 4px #000}
-#hpnum{font:bold 46px system-ui;line-height:1}#hpnum small{font-size:18px;opacity:.75;margin-left:4px}
-#hpbar{width:240px;height:8px;margin-top:4px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.35);overflow:hidden}
-#hpfill{height:100%;width:100%;background:hsl(120,85%,45%);transition:width .2s linear,background-color .2s linear}
-#score{position:fixed;left:50%;top:10px;transform:translateX(-50%);display:flex;align-items:stretch;color:#fff;font:bold 28px system-ui;text-shadow:0 0 4px #000;min-width:340px}
-#score .sc{flex:1;text-align:center;padding:4px 14px}
-#s1{background:linear-gradient(90deg,transparent,rgba(224,64,64,.55));border-right:4px solid #e04040}
-#s2{background:linear-gradient(270deg,transparent,rgba(64,128,224,.55));border-left:4px solid #4080e0}
-#smid{flex:0 0 130px;text-align:center;align-self:center}
-#timer{font:bold 26px system-ui;line-height:1;font-variant-numeric:tabular-nums}#timer.low{color:#ff6b6b}
-#limit{font:bold 12px system-ui;letter-spacing:1px;opacity:.8;margin-top:2px}
-#kd{position:fixed;left:20px;bottom:88px;color:#fff;font:bold 16px system-ui;text-shadow:0 0 4px #000}
-#feed{position:fixed;right:16px;top:16px;color:#fff;font:16px system-ui;text-align:right;text-shadow:0 0 4px #000}
-#feed .mine{color:#ffd23f}
-#ammo{position:fixed;right:20px;bottom:18px;text-align:right;color:#fff;text-shadow:0 0 4px #000}
-#ammoMag{font:bold 54px system-ui;line-height:1}#ammoMag.low{color:#ff6b6b}
-#ammoRes{font:bold 22px system-ui;opacity:.8;margin-left:6px}
-#rwrap{width:160px;height:5px;background:rgba(255,255,255,.25);margin:4px 0 0 auto;display:none}
-#rbar{height:100%;width:0;background:#fff}
-#rtext{font:bold 14px system-ui;color:#ffd23f;display:none;animation:pulse .8s infinite alternate}
-@keyframes pulse{from{opacity:.4}to{opacity:1}}
-#fps{position:fixed;left:8px;top:8px;color:#9f9;font:12px monospace;display:none}
-#dead{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(120,0,0,.3);pointer-events:none}
-.deadbox{text-align:center;color:#fff;pointer-events:auto;text-shadow:0 0 4px #000}
-#deadMsg{font:bold 38px system-ui;color:#ff7777}#deadTimer{font:20px system-ui;margin:6px 0 14px}
-.hint{font-size:14px;opacity:.8;margin-top:6px}
-#board{position:fixed;left:50%;top:20%;transform:translateX(-50%);display:none;background:rgba(0,0,0,.7);color:#fff;padding:16px;border-radius:8px}
-/* ---- team tables (lobby, Tab board, end screen): fixed columns so names and numbers line up ---- */
-.teams{display:flex;gap:24px;justify-content:center;align-items:flex-start}
-.team{width:300px;text-align:left}
-.trow{display:grid;grid-template-columns:1fr 52px 52px;align-items:center;padding:5px 12px;font:16px system-ui}
-.team.nostats .trow{grid-template-columns:1fr}
-.trow .tn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.trow .tv{text-align:right;font-variant-numeric:tabular-nums}
-.trow.thead{font:bold 20px system-ui;border-radius:6px 6px 0 0}.trow.thead .tv{font-size:14px;opacity:.8}
-.t1 .thead{background:#a82a2a}.t2 .thead{background:#2a5ea8}
-.t1 .tbody{background:rgba(224,64,64,.25)}.t2 .tbody{background:rgba(64,128,224,.25)}
-.tbody:nth-child(even){filter:brightness(1.15)}.tbody.me{outline:2px solid #fff;outline-offset:-2px;font-weight:bold}
-#winText{font:bold 64px system-ui;margin:0 0 18px;letter-spacing:4px}#winText.win{color:#4da3ff}#winText.lose{color:#ff5a5a}#winText.draw{color:#ffd23f}
-/* ---- lobby options + gun buttons ---- */
-.opts{margin:12px 0}.opts label{margin:0 12px;font-size:16px}.opts select{font-size:16px;padding:4px 8px;border-radius:6px;border:0}
-.gunPick{display:flex;gap:10px;justify-content:center;margin:8px 0 14px}
-#overlay .gunBtn,.gunBtn{display:flex;flex-direction:column;align-items:center;width:150px;padding:8px 6px !important;background:#333 !important;color:#fff;border:3px solid transparent !important;border-radius:8px}
-.gunBtn b{font-size:18px}.gunBtn small{font-size:12px;opacity:.75;margin-top:3px}.gunBtn.sel{border-color:#ffcc33 !important;background:#4a4020 !important}
-#dead .gunBtn{cursor:default}
-/* ---- overlay / menus ---- */
-#overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.72);color:#fff}
-#overlay section{display:none;text-align:center;max-height:94vh;overflow:auto;padding:0 10px}
-#overlay input[type=text],#overlay button{font-size:20px;padding:8px 14px;margin:4px;border-radius:6px;border:0}
-#overlay button{cursor:pointer;background:#ffcc33}#overlay button:disabled{opacity:.4;cursor:default}
-#overlay button.small{font-size:15px;padding:6px 12px;background:#555;color:#fff}
-.col{display:inline-block;vertical-align:top;margin:10px 18px;min-width:180px;text-align:left}
-.t1 h3{color:#ff6b6b}.t2 h3{color:#6bb0ff}#status{color:#ff8080;min-height:1.2em}
-#s-settings{text-align:left !important;min-width:420px}
-#s-settings h1{text-align:center}
-.row{display:flex;align-items:center;gap:10px;margin:7px 0}.row label{width:170px}.row input[type=range]{flex:1}.row output{width:44px;text-align:right}
-.row input[type=color]{width:60px;height:30px;padding:0;border:0;background:none}
-#xhPicker{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
-.xhBtn{padding:2px !important;margin:0 !important;background:#222 !important;border:3px solid transparent !important}.xhBtn.sel{border-color:#ffcc33 !important}
-#xhPreview{width:120px;height:120px;border-radius:6px;float:right;margin-left:12px}
-h3.sec{margin:14px 0 4px;border-bottom:1px solid #555;padding-bottom:3px}
-#elim{position:fixed;left:0;right:0;top:22%;text-align:center;color:#fff;text-shadow:0 0 6px #000;opacity:0;pointer-events:none}
-#elim span{display:inline-block;background:rgba(200,40,40,.8);padding:4px 14px;font:bold 26px system-ui;margin-right:10px}
-#elim b{font:bold 30px system-ui}
-#elim.show{animation:elim 1.6s ease-out}
-@keyframes elim{0%{opacity:0;transform:scale(1.25)}10%{opacity:1;transform:scale(1)}75%{opacity:1}100%{opacity:0}}
-#slideHint{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);width:170px;text-align:center;color:#fff;font:bold 13px system-ui;text-shadow:0 0 3px #000;opacity:.55;display:none}
-#slideHint.ready{opacity:1}
-#slideBar{height:4px;background:rgba(255,255,255,.25);margin-top:4px}#slideFill{height:100%;width:100%;background:#8fd0ff}
-:root{--ink:#0a1230;--ink2:#121f4d;--ink3:#1b2d6b;--blue:#2f6bff;--blued:#1237a8;--red:#ff3b4e;--redd:#a6122a;--yel:#ffd21f;--mute:#9fb3ee}
-*{box-sizing:border-box}
-html,body{background:radial-gradient(circle at 50% 40%,var(--ink3),var(--ink) 70%)!important;font-family:Barlow,Arial,sans-serif;color:#fff}
-.b{position:relative}
-#overlay{background:linear-gradient(105deg,var(--redd) 0 30%,transparent 30% 70%,var(--blued) 70%),radial-gradient(circle at 50% 40%,var(--ink3),var(--ink) 70%)}
-#overlay:before{content:"";position:absolute;left:0;right:0;top:0;height:8px;background:linear-gradient(90deg,var(--red) 0 33%,var(--yel) 33% 66%,var(--blue) 66%)}
-#overlay section{max-width:1280px;width:min(1280px,94vw);max-height:94vh;overflow:hidden;border:0;border-radius:0;background:transparent;padding:36px 56px;color:#fff}
-#overlay section h1{font:italic 800 64px "Arial Black",Impact,sans-serif;line-height:.95;text-transform:uppercase;letter-spacing:.02em}
-#s-name{margin:auto;width:440px!important;text-align:center}
-#s-name h1{font-size:128px;color:#fff;text-shadow:0 0 30px rgba(10,18,48,.8)}
-#s-name h1:after{content:"";}
-#s-name .logo{font:italic 800 96px "Arial Black",Impact,sans-serif;line-height:.95;text-transform:uppercase;letter-spacing:.02em;margin-bottom:22px}
-#s-name .logo b{color:var(--yel)}
-#name{height:68px;width:440px!important;margin:0!important;background:var(--ink)!important;border:3px solid var(--blue)!important;color:#fff;font:800 30px "Arial Narrow",Impact,sans-serif!important;padding:12px 18px!important;text-transform:uppercase!important;clip-path:polygon(12px 0,100% 0,calc(100% - 12px) 100%,0 100%)}
-#overlay button{height:56px;border:0!important;border-radius:0!important;background:var(--ink3)!important;color:#fff!important;font:800 24px "Arial Narrow",Impact,sans-serif!important;text-transform:uppercase;letter-spacing:.04em;clip-path:polygon(14px 0,100% 0,calc(100% - 14px) 100%,0 100%)}
-#overlay button.small{height:44px;font-size:18px!important}
-#overlay #connect,#overlay #start,#overlay #playBtn,#overlay #closeSettings{background:var(--yel)!important;color:var(--ink)!important}
-#joinRed{background:var(--red)!important}#joinBlue{background:var(--blue)!important}
-#s-lobby h1{text-align:left}
-#s-lobby{padding:20px 56px!important}
-#s-lobby h1{margin:0 0 16px}
-#s-lobby .opts{margin:10px 0!important}
-#s-lobby h3.sec{margin:8px 0 4px!important}
-#s-lobby .gunPick{margin:6px 0 10px!important}
-.teams{width:100%;gap:0}.team{width:300px}.trow{grid-template-columns:1fr 52px 52px;padding:12px 24px!important;font:800 28px "Arial Narrow",Impact,sans-serif!important;text-transform:uppercase;border-left:8px solid var(--ink3)}
-.trow.thead{font-size:40px!important;border-radius:0!important;padding:12px 24px!important}.trow.thead .tv{font-size:16px}
-.t1 .thead{background:var(--red)!important}.t2 .thead{background:var(--blue)!important}.t1 .tbody,.t2 .tbody{background:rgba(10,18,48,.85)!important}.tbody.me{outline:3px solid var(--yel)!important;outline-offset:-3px}
-.opts{margin:24px 0!important}.opts label{font-weight:700;color:var(--mute)}.opts select{height:44px;background:var(--ink)!important;border:2px solid var(--ink3)!important;color:#fff;border-radius:0!important;font:800 22px "Arial Narrow",Impact,sans-serif}
-.gunPick{display:flex!important;gap:10px!important}.gunBtn{width:150px!important;height:auto!important;padding:10px 0!important;background:var(--ink3)!important;border:0!important;border-radius:0!important;clip-path:polygon(10px 0,100% 0,calc(100% - 10px) 100%,0 100%)}
-.gunBtn b{font:800 26px "Arial Narrow",Impact,sans-serif!important;text-transform:uppercase}.gunBtn small{font:600 13px Arial!important}.gunBtn.sel{background:var(--yel)!important;border:0!important;color:var(--ink)}
-#score{top:18px;align-items:stretch;text-shadow:none!important;font:800 46px "Arial Narrow",Impact,sans-serif;min-width:410px}
-#score .sc{width:130px;padding:4px 0!important;line-height:38px;clip-path:polygon(14px 0,100% 0,calc(100% - 14px) 100%,0 100%)}
-#s1{background:var(--red)!important;border-right:0!important}#s2{background:var(--blue)!important;border-left:0!important}
-#smid{background:var(--ink)!important;width:150px!important;clip-path:polygon(10px 0,100% 0,calc(100% - 10px) 100%,0 100%)}#timer{font-size:46px!important}#limit{font-size:16px!important}
-#hpwrap{left:36px!important;bottom:34px!important}#hpnum{font:800 96px "Arial Narrow",Impact,sans-serif!important;color:var(--yel);line-height:.85}
-#hpnum small{font:700 18px Arial!important}#hpbar{width:440px!important;height:26px!important;border:0!important;background:rgba(10,18,48,.8)!important;clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 100%,0 100%)}
-#hpfill{background:var(--yel)!important;box-shadow:0 0 14px var(--yel)}
-#ammo{right:36px!important;bottom:34px!important}#ammoMag{font:800 96px "Arial Narrow",Impact,sans-serif!important}
-#ammoRes{display:none}#rwrap{width:440px!important}
-#fps{left:18px!important;top:18px!important;padding:5px 10px;background:rgba(10,18,48,.88);border-left:4px solid var(--yel)}
-#feed{right:24px!important;top:84px!important}.feed .mine{color:#fff!important}
-#dead{background:linear-gradient(180deg,rgba(166,18,42,.94),var(--ink) 80%)}
-#deadMsg{font:italic 800 120px "Arial Narrow",Impact,sans-serif!important;color:#fff}
-#dead .gunBtn{height:76px!important;width:150px!important}
-#s-settings{min-width:min(900px,94vw)!important;text-align:left!important;background:var(--ink)!important;border-top:8px solid var(--yel)!important}
-#s-settings h1{text-align:left}.row{border-bottom:2px solid var(--ink3);padding:10px 0}.row label{font-size:18px}h3.sec{color:var(--yel)}
-@media(max-width:800px){#overlay section{width:96vw;padding:18px 10px}.team{width:auto}.gunBtn{width:120px!important}#hpwrap{left:12px!important}#hpbar{width:260px!important}#ammo{right:12px!important}}
-</style>
+<html lang="en"><head><meta charset="utf-8"><title>LANSHOTS.IO</title>
+<link rel="stylesheet" href="ui.css"><link rel="stylesheet" href="game.css">
 <script type="importmap">{"imports":{"three":"./lib/three/three.module.js"}}</script>
 </head><body>
+<!-- drawn at real screen size: scope, crosshair, hit marks, screen tints -->
+<div id="scope"><i></i><i></i><b></b></div>
 <canvas id="cross" width="200" height="200"></canvas>
 <svg id="hit" width="48" height="48" viewBox="-24 -24 48 48"><g stroke="currentColor" stroke-width="3.5" stroke-linecap="round">
   <line x1="-15" y1="-15" x2="-6" y2="-6"/><line x1="15" y1="-15" x2="6" y2="-6"/><line x1="-15" y1="15" x2="-6" y2="6"/><line x1="15" y1="15" x2="6" y2="6"/></g></svg>
-<div id="dmgs"></div><div id="vigLow"></div><div id="vigProt"></div><div id="prot"></div>
-<div id="score"><div class="sc" id="s1">0</div><div id="smid"><div id="timer"></div><div id="limit"></div></div><div class="sc" id="s2">0</div></div>
-<div id="elim"></div>
-<div id="hpwrap"><div id="hpnum"><span id="hptext">100</span><small>HP</small></div><div id="hpbar"><div id="hpfill"></div></div></div>
-<div id="feed"></div><div id="kd"></div><div id="fps"></div>
-<div id="ammo"><div><span id="ammoMag">0</span><span id="ammoRes">/ 0</span></div>
-  <div id="rwrap"><div id="rbar"></div></div><div id="rtext">RELOADING</div></div>
-<div id="slideHint"><div>[SHIFT] SLIDE</div><div id="slideBar"><div id="slideFill"></div></div></div>
-<div id="dead"><div class="deadbox"><div id="deadMsg">Eliminated</div><div id="deadTimer"></div>
-  <div class="hint">Choose your gun for the next life (press 1 / 2 / 3)</div><div class="gunPick"></div>
-</div></div>
-<div id="board"></div>
-<div id="overlay">
-  <section id="s-name"><div class="logo">LAN<b>Shots</b></div><input type="text" id="name" maxlength="16" placeholder="Your name" autocomplete="off">
-    <button id="connect">Connect</button><br><button class="small openSettings">Settings</button><p id="status"></p></section>
-  <section id="s-lobby"><h1>Lobby</h1><div id="rosters"></div>
-    <button id="joinRed">Join Red</button><button id="joinBlue">Join Blue</button><br>
-    <div class="opts"><label>Time limit <select id="optTime"></select></label><label>Kill limit <select id="optScore"></select></label></div>
-    <h3 class="sec">Your gun</h3><div class="gunPick"></div>
-    <button id="start">Start match</button><button class="small openSettings">Settings</button><p id="lobbyMsg"></p></section>
-  <section id="s-resume"><h1>Paused</h1><button id="playBtn">Resume game</button><button class="small openSettings">Settings</button>
-    <p>WASD move · Space jump · Shift slide (while moving)<br>Left mouse shoot · Right mouse aim (ADS) · R reload · Tab scoreboard</p></section>
-  <section id="s-end"><h1 id="winText"></h1><div id="endRosters"></div><p id="endCount" class="hint"></p></section>
-  <section id="s-settings"><h1>Settings</h1>
-    <h3 class="sec">Controls</h3>
-    <div class="row"><label>Mouse sensitivity</label><input type="range" data-key="sens" min="0.1" max="4" step="0.05"><output data-out="sens"></output></div>
-    <div class="row"><label>Invert Y axis</label><input type="checkbox" data-key="invertY"></div>
-    <div class="row"><label>Field of view</label><input type="range" data-key="fov" min="60" max="110" step="1"><output data-out="fov"></output></div>
-    <div class="row"><label>Camera recoil kick</label><input type="range" data-key="recoil" min="0" max="2" step="0.1"><output data-out="recoil"></output></div>
-    <div class="row"><label>Toggle ADS (instead of hold)</label><input type="checkbox" data-key="toggleAds"></div>
-    <div class="row"><label>ADS sensitivity multiplier</label><input type="range" data-key="adsSens" min="0.2" max="1.5" step="0.05"><output data-out="adsSens"></output></div>
-    <div class="row"><label>Weapon bobbing</label><input type="checkbox" data-key="bob"></div>
-    <div class="row"><label>Show FPS</label><input type="checkbox" data-key="showFps"></div>
-        <div class="row"><label>Aim assist</label><input type="range" data-key="aimAssist" min="0" max="100" step="5"><output data-out="aimAssist"></output></div>
-    <h3 class="sec">Sound</h3>
-    <div class="row"><label>Master volume</label><input type="range" data-key="volume" min="0" max="1" step="0.05"><output data-out="volume"></output></div>
-    <h3 class="sec">Crosshair: <span id="xhName"></span></h3>
-    <canvas id="xhPreview" width="200" height="200"></canvas>
-    <div id="xhPicker"></div>
-    <div class="row"><label>Size</label><input type="range" data-key="xh.size" min="0.5" max="3" step="0.1"><output data-out="xh.size"></output></div>
-    <div class="row"><label>Thickness</label><input type="range" data-key="xh.thickness" min="1" max="6" step="0.5"><output data-out="xh.thickness"></output></div>
-    <div class="row"><label>Gap / ring size</label><input type="range" data-key="xh.gap" min="0" max="12" step="1"><output data-out="xh.gap"></output></div>
-    <div class="row"><label>Opacity</label><input type="range" data-key="xh.opacity" min="0.2" max="1" step="0.05"><output data-out="xh.opacity"></output></div>
-    <div class="row"><label>Color</label><input type="color" data-key="xh.color"></div>
-    <div style="text-align:center;clear:both"><button id="resetSettings" class="small">Reset to defaults</button><button id="closeSettings">Back</button></div>
-  </section>
+<div id="nums"></div><div id="dmgs"></div><div id="vigLow"></div><div id="vigProt"></div>
+
+<!-- everything in #ui is designed for 1280x720 and scaled to the window (main.js fitUI) -->
+<div id="ui">
+  <div id="hud" class="b"><div class="scene">
+    <div class="top"><div class="s sl" id="s1" style="background:var(--red)">0</div><div class="t" id="timer">-</div><div class="s sl" id="s2" style="background:var(--blue)">0</div></div>
+    <div class="feed" id="feed"></div>
+    <div class="f" id="prot"></div><div class="f" id="elim"></div><div class="f" id="medal"></div>
+    <div class="hp"><div class="hpn"><svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg><span class="f" id="hptext">100</span></div>
+      <div class="seg10" id="hpseg"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="slide">Slide<div class="trk"><u id="slideFill"></u></div><span id="slideText">Ready</span></div></div>
+    <div class="ammo"><div class="f"><span id="ammoMag">0</span><small id="ammoRes"> / ∞</small></div><div class="f" id="gunName" style="font-size:30px;color:var(--yel)">Rifle</div></div>
+    <div class="hint" id="hint">Shift to slide</div>
+  </div></div>
+
+  <div id="s-dead" class="b"><div class="dead"><div class="mute">Eliminated by</div><div class="f" id="deadBy" style="font-size:120px;font-style:italic"></div>
+    <div class="gun" id="deadGuns"></div><div class="mute" id="deadInfo"></div><div class="mute" id="deadPick">Pick your gun for the next life</div>
+    <div class="f" id="deadTimer" style="font-size:44px;color:var(--yel)"></div><div class="mute">Esc: settings, crosshair, leave</div></div></div>
+
+  <div id="s-play" class="b"><button class="btn y" id="playBtn" style="height:72px;font-size:38px">Click to play</button></div>
+
+  <div id="s-join" class="b split"><form class="join" id="joinForm" autocomplete="off"><div class="f logo">LAN<b>Shots</b><small>.io</small></div>
+    <div class="mute" style="width:100%;text-align:left">Pick a name. Your skin is picked for you.</div><input id="name" maxlength="16" aria-label="Your name" spellcheck="false">
+    <button class="btn y" id="connect" style="width:100%;height:68px;font-size:34px">Join game</button><button type="button" class="btn" data-open="settings">Settings and crosshair</button><div class="mute" id="status"></div></form></div>
+
+  <div id="s-lobby" class="b split"><div class="tri"></div><div class="pad">
+    <div style="display:flex;justify-content:space-between;align-items:baseline"><div class="f" style="font-size:64px;font-style:italic">Get ready</div><div class="acts"><div class="mute" id="roomCount"></div><button class="btn" data-open="settings">Settings</button><button class="btn" data-open="crosshair">Crosshair</button><button class="btn r" data-quit>Leave game</button></div></div>
+    <div class="teams"><div class="team" id="lobbyRed"></div>
+      <div class="vs"><div class="f">VS</div><div class="lab" id="mapLab">Map</div><div class="seg" id="optMap"></div><div class="lab">Mode</div><div class="seg" id="optMode"></div><div class="lab">Time limit</div><div class="seg" id="optTime"></div><div class="lab">Kills to win</div><div class="seg" id="optScore"></div><div class="lab">Bots: fill teams to</div><div class="seg" id="optBots"></div><div class="lab">Bot skill</div><div class="seg" id="optSkill"></div>
+        <button class="btn bl" id="switchTeam" style="height:44px;font-size:20px;padding:0 18px">Switch team</button></div>
+      <div class="team" id="lobbyBlue"></div></div></div>
+    <div class="bar"><div class="gun" id="lobbyGuns"></div>
+      <div style="text-align:right"><div class="pips" id="pips" style="justify-content:flex-end"></div><div class="mute" id="readyText" style="margin:6px 0 0"></div></div>
+      <button class="btn y" id="readyBtn" style="height:72px;width:300px;font-size:38px">I'm ready</button></div></div>
+
+  <div id="s-end" class="b split"><div class="tri"></div><div class="pad">
+    <div style="display:flex;justify-content:space-between;align-items:baseline"><div class="f" id="winText" style="font-size:64px;font-style:italic"></div><div class="acts"><div class="mute" id="endCount"></div><button class="btn r" data-quit>Leave game</button></div></div>
+    <div class="teams" id="endTeams"></div></div></div>
+
+  <div id="board"><div class="teams" id="boardTeams"></div></div>
+
+  <div id="s-settings" class="b"><div class="tri"></div><div class="set"><div class="rail"><div class="f" style="font-size:44px;color:#fff;border:0">Settings</div>
+      <div class="tab on" data-tab="gameplay" tabindex="0" role="button">Gameplay</div><div class="tab" data-tab="crosshair" tabindex="0" role="button">Crosshair</div><div class="tab" data-tab="video" tabindex="0" role="button">Video</div><div class="tab" data-tab="audio" tabindex="0" role="button">Audio</div><div class="tab" data-tab="controls" tabindex="0" role="button">Controls</div>
+      <button class="btn y" id="closeSettings" style="margin:auto 36px 0">Back to game</button><button class="btn" id="leaveMatch" style="margin:0 36px">Leave match</button><button class="btn r" id="quitGame" data-quit style="margin:0 36px">Leave game</button></div>
+    <div class="panel" id="panel"></div></div></div>
 </div>
+<div id="fps"></div>
+<div id="loading" class="f">Loading</div>
 <script type="module" src="./src/main.js"></script>
 </body></html>

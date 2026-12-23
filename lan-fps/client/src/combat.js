@@ -46,11 +46,9 @@ export function rayCapsuleY(o, d, x, y0, y1, z, r) {
 }
 
 // Test one ray against a player at (x,y,z). Returns { t, head } or null. Head wins if it is hit first (or nearly the same time).
-// p.sl = 1 while the player is sliding: head and body are lower, so they are a smaller target.
+// p.sl = 1 while sliding, 2 while crouching: head and body are lower, so they are a smaller target.
 export function rayPlayer(o, d, p) {
-  const P = CONFIG.player, S = P.slide;
-  const headY = p.sl ? S.headY : (p.cr ? 1.05 : P.headY);
-  const bodyY1 = p.sl ? S.bodyY1 : (p.cr ? 0.8 : P.bodyY1);
+  const P = CONFIG.player, { headY, bodyY1 } = p.sl === 1 ? P.slide : p.sl === 2 ? P.crouch : P;
   const th = raySphere(o, d, { x: p.x, y: p.y + headY, z: p.z }, P.headR);
   const tb = rayCapsuleY(o, d, p.x, p.y + P.bodyY0, p.y + bodyY1, p.z, P.bodyR);
   if (th === null && tb === null) return null;

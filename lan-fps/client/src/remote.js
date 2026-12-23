@@ -1,138 +1,176 @@
+// Other players: animated character (legs from the model's own run / walk / idle animations) holding a real gun (arms by IK, see rig.js),
+// name tag, crouch and slide poses, death animation. Everything is smoothed toward the server snapshots.
+// Enemy name tags are hidden by walls; only TEAMMATES' tags show through walls.
 import * as THREE from 'three';
-import { weaponOf } from './config.js';
-import { GLTFLoader } from '../lib/three/GLTFLoader.js';
+import { Gun } from './guns.js';
+import { Rig, MODEL_SCALE } from './rig.js';
 
-const COLORS = [0x888888, 0xe04040, 0x4080e0]; // no team, red, blue
 const TAGCOL = ['#ffffff', '#ff8a8a', '#8ac0ff'];
-const mat = c => new THREE.MeshLambertMaterial({ color: c });
+const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
+const MOVES = ['Idle_Gun', 'Run', 'Run_Back', 'Run_Left', 'Run_Right', 'Walk'];
+const RUN_SPEED = 5.2, WALK_SPEED = 1.6; // m/s at which the animations' feet do not slip
+const POSED = ['Body', 'Abdomen', 'Torso', 'Head', 'UpperArmL', 'LowerArmL', 'WristL', 'UpperArmR', 'LowerArmR', 'WristR', 'UpperLegL', 'LowerLegL', 'UpperLegR', 'LowerLegR', 'FootL', 'FootR'];
 
 function nameTag(name, team) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 64;
   const g = c.getContext('2d');
-  g.font = 'bold 34px sans-serif'; g.textAlign = 'center'; g.lineWidth = 6;
-  g.strokeStyle = '#000'; g.fillStyle = TAGCOL[team] || '#fff';
-  g.strokeText(name, 128, 44); g.fillText(name, 128, 44);
+  g.font = "800 38px 'Barlow Condensed', sans-serif"; g.textAlign = 'center'; g.lineWidth = 6;
+  g.strokeStyle = '#0a1230'; g.fillStyle = TAGCOL[team] || '#fff';
+  g.strokeText(name, 128, 44, 240); g.fillText(name, 128, 44, 240);
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: true, depthWrite: false }));
-  s.scale.set(2, 0.5, 1); s.position.y = 2.3;
+  s.scale.set(1.6, 0.4, 1); s.position.y = 2.05;
   return s;
 }
+const lerpA = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
 
-// Placeholder gun for remote players. Replace with your .glb later (keep userData.flash for the muzzle flash).
-function gunMesh(id) {
-  const W = weaponOf(id), g = new THREE.Group(), len = 0.75 * W.len, thick = id === 'shotgun' ? 0.055 : 0.035;
-  g.add(new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.1, len * 0.6), mat(0x2a2d33)));
-  const barrel = new THREE.Mesh(new THREE.BoxGeometry(thick, thick, len * 0.5), mat(0x555a63)); barrel.position.set(0, 0.02, -len * 0.45); g.add(barrel);
-  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.12, 0.06), mat(0x2a2d33)); grip.position.set(0, -0.09, 0.08); g.add(grip);
-  const sight = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.08), mat(0x1a1c20)); sight.position.set(0, 0.075, -0.05); g.add(sight);
-  const fm = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-  const flash = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.3), fm); flash.position.set(0, 0.02, -len * 0.7 - 0.1); flash.visible = false; g.add(flash);
-  g.userData.flash = flash;
-  const files = { rifle: 'Assault Rifle.glb', smg: 'Submachine Gun.glb', shotgun: 'Shotgun.glb', sniper: 'Sniper Rifle.glb' };
-  if (files[id]) new GLTFLoader().load(`./assets/models/${files[id]}`, gltf => {
-    const model = gltf.scene;
-    model.scale.setScalar(id === 'smg' ? 0.7 : id === 'sniper' ? 0.9 : 0.8);
-    model.rotation.y = Math.PI;
-    g.add(model);
-  }, undefined, err => console.warn('Remote weapon model could not be loaded', err));
-  return g;
-}
-
-// Other players: placeholder model (torso, head, arms, gun, swinging legs) + name tag, smoothed toward snapshots.
-// Enemy name tags are hidden by walls; only TEAMMATES' tags show through walls.
 export class Remotes {
-  constructor(scene) { this.scene = scene; this.map = new Map(); }
-  apply(players, myId, myTeam) {
+  // world = solid map (for falling bodies and guns). onStep(remote, quiet) is called for every footstep, onFall(remote) when a body lands
+  constructor(scene, world = null) { this.scene = scene; this.world = world; this.map = new Map(); this.clock = 0; this.onStep = this.onFall = () => {}; }
+  // t = server time of this snapshot (seconds). myTeam 0 = everybody is an enemy (solo modes)
+  apply(players, myId, myTeam, t = this.clock) {
     const seen = new Set();
-    for (const p of players) {
+    for (const q of players) {
+      const p = myTeam ? q : { ...q, team: 0 };
       if (p.id === myId) continue;
       seen.add(p.id);
       let r = this.map.get(p.id);
+      if (r && r.skin !== p.sk) { this.remove(p.id); r = null; }
       if (!r) { r = this.create(p); this.map.set(p.id, r); r.root.position.set(p.x, p.y, p.z); r.yaw = p.yaw; }
-      r.target.set(p.x, p.y, p.z); r.tyaw = p.yaw; r.pitch = p.pt || 0;
-      if (r.team !== p.team) { r.team = p.team; r.body.material.color.setHex(COLORS[p.team]); }
-      if (p.w && r.wid !== p.w) { r.hold.remove(r.gun); r.gun = gunMesh(p.w); r.hold.add(r.gun); r.wid = p.w; } // they picked another gun
-      r.tsl = p.sl ? 1 : 0; r.tcr = p.cr ? 1 : 0; r.tads = p.ads ? 1 : 0;
-      // alive -> dead: play the fall animation; dead -> alive: stand back up
-      if (r.alive && !p.alive) { r.deadT = 0; }
-      if (!r.alive && p.alive) { r.deadT = -1; r.root.position.set(p.x, p.y, p.z); r.reload = null; }
-      r.alive = p.alive;
-      r.protect = !!p.sp;
+      if (p.alive) { r.buf.push({ t, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pt: p.pt || 0 }); if (r.buf.length > 12) r.buf.shift(); }
+      if (r.team !== p.team) { r.team = p.team; if (r.rig) r.rig.paint(p.team); this.dropTag(r); r.tag = nameTag(p.name, p.team); r.root.add(r.tag); }
+      if (r.wid !== p.w) { r.root.remove(r.gun.group); r.gun = new Gun(p.w); r.root.add(r.gun.group); r.wid = p.w; r.gunOnHand = null; } // they picked another gun
+      r.sl = p.sl; r.tads = p.ads ? 1 : 0; r.ground = p.g !== 0;
+      if (r.alive && !p.alive) r.deadT = p.ig ? 0 : 99; // (left the match: just disappear)                                              // alive -> dead: play the death animation
+      if (!r.alive && p.alive) { r.deadT = -1; r.buf = r.buf.slice(-1); r.root.position.set(p.x, p.y, p.z); r.last.copy(r.root.position); r.yaw = p.yaw; r.vel.set(0, 0, 0); r.gun.stopReload(); r.gunOnHand = r.drop = r.fall = null; } // back in the game
+      r.alive = p.alive; r.protect = !!p.sp;
       const friendly = !!myTeam && p.team === myTeam;
-      r.tag.material.depthTest = !friendly;          // teammates: always visible (through walls). Enemies: hidden behind walls.
-      r.tag.renderOrder = friendly ? 999 : 0;
+      r.tag.material.depthTest = !friendly; r.tag.renderOrder = friendly ? 999 : 0;
     }
-    for (const [id, r] of this.map) if (!seen.has(id)) { this.scene.remove(r.root); this.map.delete(id); }
+    for (const id of this.map.keys()) if (!seen.has(id)) this.remove(id);
   }
-  weaponState(m) { // from the server: reloading animation
-    const r = this.map.get(m.id); if (!r) return;
-    r.reload = m.st === 'reloading' ? { t: 0, dur: m.dur || 1 } : null;
-  }
-  flash(id) { const r = this.map.get(id); if (r) r.flashT = 0.05; }
+  remove(id) { const r = this.map.get(id); if (r) { r.gone = true; this.dropTag(r); this.scene.remove(r.root); this.map.delete(id); } }
+  dropTag(r) { r.root.remove(r.tag); r.tag.material.map.dispose(); r.tag.material.dispose(); }
+  weaponState(m) { const r = this.map.get(m.id); if (r) m.st === 'reloading' ? r.gun.startReload(m.dur || 1) : r.gun.stopReload(); }
+  killed(id, dx, dz) { const r = this.map.get(id); if (r) r.fall = { x: dx, z: dz }; } // direction of the deadly shot
+  fired(id) { const r = this.map.get(id); if (r) { r.gun.fire(1.4); r.kick = 1; } }
+  muzzle(id, out) { const r = this.map.get(id); if (!r || !r.rig || !r.root.visible) return null; r.gun.group.updateWorldMatrix(true, false); return r.gun.group.localToWorld(out.copy(r.gun.muzzle)); }
+
   create(p) {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.7, 0.45), mat(COLORS[p.team])); body.position.y = 1.15;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.25, 16, 12), mat(0xffddbb)); head.position.y = 1.55;
-    const legGeo = new THREE.BoxGeometry(0.28, 0.8, 0.3); legGeo.translate(0, -0.4, 0); // pivot at the hip
-    const legs = [-0.2, 0.2].map(x => { const l = new THREE.Mesh(legGeo, mat(0x2b2b3a)); l.position.set(x, 0.8, 0); return l; });
-    // aim group pivots at the shoulders: holds both arms and the gun, tilts up/down with the player's pitch
-    const aim = new THREE.Group(); aim.position.set(0, 1.35, 0);
-    const gun = gunMesh(p.w);
-    const hold = new THREE.Group(); hold.position.set(0.22, -0.2, -0.3); hold.add(gun);
-    const armR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.5), mat(0x3b4a5a)); armR.position.set(0.28, -0.2, -0.2); armR.rotation.y = -0.15;
-    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.6), mat(0x3b4a5a)); armL.position.set(-0.05, -0.2, -0.45); armL.rotation.y = 0.35;
-    aim.add(hold, armR, armL);
-    const tilt = new THREE.Group(); tilt.add(body, head, aim, ...legs);            // tilt = fall-over rotation (around the feet)
-    const tag = nameTag(p.name, p.team);
-    const root = new THREE.Group(); root.add(tilt, tag);
-    this.scene.add(root);
-    const r = { wid: p.w, root, tilt, aim, hold, body, legs, gun, tag, team: p.team, target: new THREE.Vector3(), yaw: p.yaw, tyaw: p.yaw, lx: p.x, lz: p.z, walk: 0,
-      alive: p.alive, deadT: p.alive ? -1 : 99, pitch: 0, reload: null, flashT: 0, protect: false, sl: 0, tsl: 0, cr: 0, tcr: 0, ads: 0, tads: 0,
-      mats: [body.material, head.material, armR.material, armL.material, ...legs.map(l => l.material)] };
-    const characters = ['Adventurer.glb','Astronaut.glb','Beach Character.glb','Casual Character.glb','Farmer.glb','Hoodie Character.glb','King.glb','Punk.glb','Swat.glb','Worker.glb'];
-    const hash = [...(p.name || 'Player')].reduce((n, c) => (n + c.charCodeAt(0)) >>> 0, 0);
-    new GLTFLoader().load(`./assets/models/Characters/${characters[hash % characters.length]}`, gltf => {
-      const model = gltf.scene;
-      model.scale.setScalar(0.9);
-      model.position.y = 0;
-      tilt.add(model);
-      body.visible = false; head.visible = false; legs.forEach(leg => { leg.visible = false; });
-      armR.visible = false; armL.visible = false;
-    }, undefined, err => console.warn('Character model could not be loaded', err));
+    const root = new THREE.Group(), gun = new Gun(p.w), tag = nameTag(p.name, p.team);
+    root.add(gun.group, tag); root.visible = false; this.scene.add(root);
+    const r = { root, gun, tag, id: p.id, buf: [], step: 0, drop: null, fall: null, wid: p.w, skin: p.sk, team: p.team, tpitch0: 0, last: new THREE.Vector3(p.x, p.y, p.z), vel: new THREE.Vector3(), yaw: p.yaw, tyaw: p.yaw, pitch: 0, tpitch: 0,
+      alive: p.alive, deadT: p.alive ? -1 : 99, protect: false, ground: true, sl: 0, crouch: 0, slide: 0, ads: 0, tads: 0, kick: 0, rig: null, gunOnHand: null, w: {} };
+    Rig.create(p.sk, p.team).then(rig => { // the model is loaded in the background the first time a skin appears
+      if (r.gone) return;
+      rig.model.scale.setScalar(MODEL_SCALE); rig.model.rotation.y = Math.PI; // the models look to +z, the game looks to -z
+      root.add(rig.model); rig.paint(r.team); rig.model.traverse(o => { if (o.isMesh) o.castShadow = true; });
+      r.mixer = new THREE.AnimationMixer(rig.model); r.act = {};
+      for (const n of [...MOVES, 'Death']) { const c = rig.clips[n]; if (!c) continue; const x = r.act[n] = r.mixer.clipAction(c); x.play(); x.setEffectiveWeight(n === 'Idle_Gun' ? 1 : 0); r.w[n] = n === 'Idle_Gun' ? 1 : 0; }
+      if (r.act.Death) { r.act.Death.setLoop(THREE.LoopOnce); r.act.Death.clampWhenFinished = true; }
+      r.saved = POSED.map(n => ({ o: rig.bones[n], p: rig.bones[n].position.clone(), q: rig.bones[n].quaternion.clone() }));
+      r.rig = rig;
+    }).catch(e => console.error('Could not load skin', p.sk, e));
     return r;
   }
-  update(dt) {
-    const k = 1 - Math.exp(-15 * dt);
+  // viewT = the moment (server time, seconds) to show. It lies a little in the past, so there are always two snapshots to blend between.
+  update(dt, viewT = this.clock) {
+    this.clock += dt; const k = 1 - Math.exp(-15 * dt);
     for (const r of this.map.values()) {
-      r.root.position.lerp(r.target, k);
-      const d = Math.atan2(Math.sin(r.tyaw - r.yaw), Math.cos(r.tyaw - r.yaw));
-      r.yaw += d * k; r.root.rotation.y = r.yaw;
-      const sp = dt > 0 ? Math.hypot(r.root.position.x - r.lx, r.root.position.z - r.lz) / dt : 0;
-      r.lx = r.root.position.x; r.lz = r.root.position.z;
-      r.walk += sp * dt * 1.6;
-      const swing = Math.sin(r.walk) * Math.min(sp / 5, 1) * 0.7;
-      r.legs[0].rotation.x = swing; r.legs[1].rotation.x = -swing;
-
-      // death animation: fall backwards over 0.6 s, lie there ~2.4 s, then vanish until respawn
-      if (!r.alive) {
-        if (r.deadT >= 0) r.deadT += dt;
-        const q = Math.min(1, Math.max(0, r.deadT) / 0.6), e = q * q * (3 - 2 * q);
-        r.tilt.rotation.x = e * (Math.PI / 2 - 0.05);
-        r.root.visible = r.deadT < 2.4; r.tag.visible = false; r.legs[0].rotation.x = r.legs[1].rotation.x = 0;
-      } else { r.tilt.rotation.x = 0; r.root.visible = true; r.tag.visible = true; }
-
-      // slide = crouched/squashed body (matches the lower server hitbox), ADS = gun pulled toward the center
-      r.sl += (r.tsl - r.sl) * k; r.cr += (r.tcr - r.cr) * k; r.ads += (r.tads - r.ads) * k;
-      const crouch = r.alive ? Math.max(r.sl, r.cr) : 0;
-      r.tilt.scale.y = 1 - 0.38 * crouch; r.tag.position.y = 2.3 - 0.85 * crouch;
-      if (crouch > 0.05) { r.legs[0].rotation.x = r.legs[1].rotation.x = -0.9 * crouch; }
-
-      // aim pitch + reload pose
-      let tilt = 0;
-      if (r.reload) { r.reload.t += dt; const p = Math.min(1, r.reload.t / r.reload.dur); tilt = p < 0.15 ? p / 0.15 : p > 0.88 ? (1 - p) / 0.12 : 1; }
-      r.aim.rotation.x = Math.max(-1.2, Math.min(1.2, r.pitch)) * 0.9 - 0.3 * tilt;
-      r.hold.rotation.z = 0.5 * tilt; r.hold.position.x = 0.22 - 0.14 * r.ads; r.hold.position.y = -0.2 + 0.03 * r.ads;
-
-      const f = r.gun.userData.flash; if (r.flashT > 0) { r.flashT -= dt; f.visible = r.flashT > 0; } else f.visible = false;
-      for (const m of r.mats) { m.transparent = r.protect; m.opacity = r.protect ? 0.45 : 1; } // spawn-protected players look ghostly
+      const B = r.buf; let i = B.length - 1; while (i > 0 && B[i - 1].t > viewT) i--;
+      if (r.alive && i >= 0) {
+        const b = B[i], a = B[Math.max(0, i - 1)], jump = Math.hypot(b.x - a.x, b.z - a.z) > 3, f = jump ? 1 : Math.max(0, Math.min(1, (viewT - a.t) / (b.t - a.t || 1)));
+        r.root.position.set(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, a.z + (b.z - a.z) * f); r.yaw = lerpA(a.yaw, b.yaw, f); r.pitch = a.pt + (b.pt - a.pt) * f;
+      } else if (!r.alive && r.fall && r.deadT < 0.5) { // turn a little and slide in the direction of the shot
+        const want = Math.atan2(r.fall.x, r.fall.z), turn = Math.atan2(Math.sin(want - r.yaw), Math.cos(want - r.yaw)); r.yaw += Math.max(-1, Math.min(1, turn)) * Math.min(1, dt * 7);
+        const go = 1.7 * dt * (1 - r.deadT * 2), p = r.root.position; if (!this.world || this.world.raycast({ x: p.x, y: p.y + 0.4, z: p.z }, { x: r.fall.x, y: 0, z: r.fall.z }, 1.4) >= 1.4) { p.x += r.fall.x * go; p.z += r.fall.z * go; }
+      }
+      r.root.rotation.y = r.yaw; r.ads += (r.tads - r.ads) * k; r.kick *= Math.exp(-14 * dt);
+      r.crouch += ((r.sl === 2 ? 1 : 0) - r.crouch) * k; r.slide += ((r.sl === 1 ? 1 : 0) - r.slide) * k;
+      if (dt > 0) { r.vel.lerp(r.last.sub(r.root.position).multiplyScalar(-1 / dt), k); r.last.copy(r.root.position); }
+      if (!r.alive && r.deadT >= 0) { if (r.deadT < 0.55 && r.deadT + dt >= 0.55) this.onFall(r); r.deadT += dt; }
+      const sp = Math.hypot(r.vel.x, r.vel.z); if (r.alive && r.ground && r.sl !== 1 && sp > 1) { r.step += sp * dt; if (r.step > (r.sl === 2 ? 1.5 : 2.2)) { r.step = 0; this.onStep(r, r.sl === 2); } }
+      r.root.visible = !!r.rig && (r.alive || r.deadT < 2.6); r.tag.visible = r.alive;
+      r.tag.position.y = 2.05 - 0.5 * r.crouch - 0.65 * r.slide;
+      if (r.root.visible) this.pose(r, dt);
     }
+  }
+  pose(r, dt) {
+    const rig = r.rig, B = rig.bones;
+    // ---- 1. animation clips: run in the direction of travel, walk when crouched, stand still, or die ----
+    const sin = Math.sin(r.yaw), cos = Math.cos(r.yaw), fwd = -r.vel.x * sin - r.vel.z * cos, side = r.vel.x * cos - r.vel.z * sin, sp = Math.hypot(fwd, side);
+    const go = Math.min(1, sp / 1.5) * (1 - r.slide), run = go * (1 - r.crouch), sum = Math.abs(fwd) + Math.abs(side) || 1, want = {};
+    want.Run = run * Math.max(0, fwd) / sum; want.Run_Back = run * Math.max(0, -fwd) / sum;
+    want.Run_Right = run * Math.max(0, side) / sum; want.Run_Left = run * Math.max(0, -side) / sum;
+    want.Walk = go * r.crouch; want.Idle_Gun = 1 - go; want.Death = 0;
+    if (!r.alive) for (const n in want) want[n] = n === 'Death' ? 1 : 0;
+    if (!r.alive && r.deadT <= dt * 1.5 && r.act.Death) { r.act.Death.reset().play(); }
+    const f = 1 - Math.exp(-(r.alive ? 12 : 18) * dt);
+    for (const [n, x] of Object.entries(r.act)) {
+      r.w[n] += ((want[n] || 0) - r.w[n]) * f; x.setEffectiveWeight(r.w[n] < 0.001 ? 0 : r.w[n]);
+      if (n.startsWith('Run')) x.setEffectiveTimeScale(r.ground ? Math.max(0.6, sp / RUN_SPEED) : 0.15); // in the air the legs almost freeze
+      if (n === 'Walk') x.setEffectiveTimeScale(Math.max(0.6, sp / WALK_SPEED) * (fwd < -0.1 ? -1 : 1));
+    }
+    for (const s of r.saved) { s.o.position.copy(s.p); s.o.quaternion.copy(s.q); } // undo last frame's extra bending, then let the clips write the pose
+    r.mixer.update(dt);
+    for (const s of r.saved) { s.p.copy(s.o.position); s.q.copy(s.o.quaternion); }
+    r.root.updateMatrixWorld(true);
+    for (const m of rig.mats) { m.transparent = r.protect; m.opacity = r.protect ? 0.45 : 1; } // spawn-protected players look ghostly
+
+    r.gun.update(dt);
+    if (!r.alive && (r.drop || r.deadT > 0.18)) return this.dropGun(r, dt);
+    if (!r.alive) { // the gun stays in the right hand for a moment, then it is dropped
+      if (!r.gunOnHand) { r.gun.stopReload(); r.gunOnHand = new THREE.Matrix4().copy(B.WristR.matrixWorld).invert().multiply(r.lastGun || r.gun.group.matrixWorld); }
+      const g = new THREE.Matrix4().copy(r.root.matrixWorld).invert().multiply(B.WristR.matrixWorld).multiply(r.gunOnHand);
+      g.decompose(r.gun.group.position, r.gun.group.quaternion, new THREE.Vector3());
+      return;
+    }
+
+    // ---- 2. crouch and slide: lower the hips and bend the knees so the feet stay on the ground ----
+    const right = new THREE.Vector3(cos, 0, -sin), ahead = new THREE.Vector3(-sin, 0, -cos), turn = new THREE.Quaternion(), wq = new THREE.Quaternion(), pq = new THREE.Quaternion();
+    const bend = (bone, axis, angle) => { // rotate a bone around a world axis
+      bone.getWorldQuaternion(wq); wq.premultiply(turn.setFromAxisAngle(axis, angle)); bone.parent.getWorldQuaternion(pq);
+      bone.quaternion.copy(pq.invert().multiply(wq)); bone.updateWorldMatrix(false, true);
+    };
+    const shift = (bone, v) => { bone.position.copy(bone.parent.worldToLocal(bone.getWorldPosition(new THREE.Vector3()).add(v))); bone.updateWorldMatrix(false, true); };
+    const low = Math.max(r.crouch, r.slide);
+    if (low > 0.01) {
+      if (r.slide > 0.01) { // right leg stretched forward, left leg folded, body leaning back
+        const place = (bone, x, y, z) => { const t = r.root.localToWorld(new THREE.Vector3(x, y, z)).sub(bone.getWorldPosition(new THREE.Vector3())).multiplyScalar(r.slide); shift(bone, t); };
+        place(B.FootR, 0.12, 0.1, -0.78); place(B.FootL, -0.16, 0.06, -0.22);
+        bend(B.FootR, right, 0.6 * r.slide);
+      }
+      const ankle = {}; for (const s of ['L', 'R']) ankle[s] = B[`LowerLeg${s}_end`].getWorldPosition(new THREE.Vector3());
+      if (r.slide > 0.01) for (const s of ['L', 'R']) ankle[s].lerp(B['Foot' + s].getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.03, 0)), r.slide);
+      shift(B.Body, new THREE.Vector3(0, -0.4 * r.crouch - 0.62 * r.slide, 0).addScaledVector(ahead, -0.05 * r.crouch - 0.1 * r.slide));
+      bend(B.Body, right, -0.3 * r.crouch + 0.5 * r.slide);
+      for (const s of ['L', 'R']) rig.leg(s, ankle[s], ahead.clone().addScaledVector(Y, 0.5).addScaledVector(right, s === 'R' ? 0.25 : -0.25));
+      bend(B.Torso, right, 0.1 * r.crouch - 0.35 * r.slide);
+    }
+    // ---- 3. upper body: turn sideways like a shooter, lean with the aim, look where the gun points ----
+    const pitch = Math.max(-1.3, Math.min(1.3, r.pitch));
+    bend(B.Abdomen, Y, -0.3); bend(B.Torso, Y, -0.3);
+    bend(B.Abdomen, right, pitch * 0.18); bend(B.Torso, right, pitch * 0.22);
+    B.Head.getWorldQuaternion(wq); // head: straight along the aim
+    const face = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch * 0.8, r.yaw, 0, 'YXZ')).multiply(turn.setFromAxisAngle(Y, Math.PI));
+    B.Head.parent.getWorldQuaternion(pq); B.Head.quaternion.copy(pq.invert().multiply(face)); B.Head.updateWorldMatrix(false, true);
+
+    // ---- 4. the gun: stock against the right shoulder, pointing exactly where the player aims; then both hands go onto it ----
+    const aim = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, r.yaw, 0, 'YXZ')), g = r.gun.group, t = r.gun.tilt;
+    const H = r.gun.def.hold || [-0.07, -0.1, -0.25], at = B.UpperArmR.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(H[0] - 0.04 * r.ads, H[1] + 0.05 * r.ads - 0.03 * t, H[2] + 0.05 * r.kick).applyQuaternion(aim));
+    g.position.copy(r.root.worldToLocal(at)); g.rotation.set(pitch + 0.07 * r.kick + 0.15 * t, 0, -0.35 * t, 'YXZ');
+    rig.holdGun(r.gun);
+    r.lastGun = (r.lastGun || new THREE.Matrix4()).copy(g.matrixWorld);
+  }
+  dropGun(r, dt) { // the gun leaves the hand, falls and ends up lying flat on the floor
+    const g = r.gun.group;
+    if (!r.drop) {
+      const D = r.drop = { p: new THREE.Vector3(), q: new THREE.Quaternion(), v: new THREE.Vector3(r.fall ? r.fall.x * 0.9 : 0, 1.2, r.fall ? r.fall.z * 0.9 : 0), flat: new THREE.Quaternion(), y: 0, t: 0 };
+      g.updateWorldMatrix(true, false); g.matrixWorld.decompose(D.p, D.q, new THREE.Vector3());
+      const e = new THREE.Euler().setFromQuaternion(D.q, 'YXZ'); D.flat.setFromEuler(new THREE.Euler(0, e.y + 0.6, Math.PI / 2, 'YXZ'));
+      D.y = r.root.position.y; if (this.world) { const h = this.world.raycast({ x: D.p.x, y: D.p.y, z: D.p.z }, { x: 0, y: -1, z: 0 }, 8); if (h < 8) D.y = D.p.y - h; }
+    }
+    const D = r.drop; D.t += dt; D.v.y -= 11 * dt; D.p.addScaledVector(D.v, dt); if (D.p.y < D.y + 0.04) { D.p.y = D.y + 0.04; D.v.set(0, 0, 0); }
+    D.q.slerp(D.flat, 1 - Math.exp(-9 * dt)); r.root.updateMatrixWorld(true);
+    new THREE.Matrix4().copy(r.root.matrixWorld).invert().multiply(new THREE.Matrix4().compose(D.p, D.q, new THREE.Vector3(1, 1, 1))).decompose(g.position, g.quaternion, g.scale);
   }
 }

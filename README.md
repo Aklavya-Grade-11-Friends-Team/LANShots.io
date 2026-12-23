@@ -1,9 +1,9 @@
-LANShots.io — handoff
+LANSHOTS.IO - handoff
 
 I'm a student building a LAN-only multiplayer first-person shooter; continue as my lead developer.
 
 Goal
-Team deathmatch FPS, NO internet. School PCs are Windows on one wired LAN. One PC (host) runs the server; others open http://<host-ip>:3000 (http, not https). 2-10 players. Bots later.
+Browser FPS for up to 10 players, NO internet. School PCs are Windows on one wired LAN. One PC (host) runs the server; others open http://<host-ip>:3000 (http, not https).
 
 How I work
 I build ONLY at school and push to GitHub at the end of each session. Full admin on school PCs. Tools: VS Code + git.
@@ -12,53 +12,46 @@ Firewall: allow Node on private networks, or admin PowerShell: New-NetFirewallRu
 After changing client files, hard-refresh (Ctrl+Shift+R). Test with two separate browser windows (background tabs stop sending state).
 
 Tech decisions (made)
-Client: plain JS ES modules + three.js r160 vendored (client/lib/three/three.module.js) via importmap. NO CDN/bundler/build.
-Server: Node ES modules; http (static from ./client, no-cache) + ws 8.18.0 vendored (server/vendor/ws/wrapper.mjs). PORT env or 3000; WIN_SCORE env sets the default kill limit; MIN_MS / END_MS envs shorten the timer/end screen for tests.
+Client: plain JS ES modules + three.js r160 vendored (client/lib/three/three.module.js) via importmap. NO CDN/bundler/build. Fonts are local files.
+Server: Node ES modules; http (static from ./client, ETag/304) + ws 8.18.0 vendored (server/vendor/ws/wrapper.mjs). Env: PORT (3000), WIN_SCORE, MIN_MS / END_MS (shorter timer / end screen for tests).
 Plain http: no secure-context-only APIs. WebSocket is ws://${location.host}.
-Movement client-simulated, state ~20 Hz; SERVER authoritative for shots/hits/health/ammo/kills/respawns/teams/match state.
-Shared by client+server (no three.js imports): client/src/map.js, config.js (ALL gameplay numbers: player, match options, weapons{rifle,smg,shotgun}, weaponOf(), WEAPON_IDS), combat.js (falloff, raySphere, rayCapsuleY, rayPlayer (slide-aware), randomInCone).
-Testing: only simulated WebSocket clients, node --check, Node tests (Player/ViewModel with a three.js stub); real-browser UI must be tested by me.
+Movement client-simulated, state 20 Hz; SERVER authoritative for shots/hits/health/ammo/kills/respawns/teams/match state/bots.
+Lag compensation: the client shows others 0.1 s in the past and sends the server time it saw (rt) with each shot; the server checks the hit against that moment (max 0.3 s back).
+Shared by client+server (no three.js imports): client/src/map.js, config.js (ALL gameplay numbers), combat.js.
+Assets are found automatically (server/assets.js): sounds in client/assets/sounds, extra maps in client/assets/maps, characters in client/assets/chars. check-files.bat explains what is wrong with a file.
+Ammo is shown as "24 / ∞" (decided).
+Crosshair (client/src/crosshair.js): lines + dot + ring + shape, size 0 = off; saved in settings.xh; share code "LS1-..."; options and shapes modelled on crosshairzone.com's generator, nothing is loaded from that site.
+Leaving: Leave match = lobby, Leave game = name screen. A bot takes the place if bots are on; a team without players ends the match. PCs that stop answering are removed after 5-10 s (PING_MS). Same names become "Name 2".
+UI follows my "LANShots.io UI.html" (client/ui.css is taken from it unchanged), 1280x720 scaled to the window. Additions on top of the design: Sniper button, lobby rows Map (only if there is more than one) / Mode / Bots / Bot skill, damage numbers, medals, kill feed icons, A and Hit columns, MVP tag, new settings rows.
 
-Protocol (JSON over WebSocket) - current (M6.1)
-client->server: join{name}, team{team:1|2}, loadout{w} (gun for the NEXT spawn), opts{time,score} (lobby only), start, state{x,y,z,yaw,pitch,g,sl,ads}, fire{ads,ox,oy,oz,dx,dy,dz}, reload
-server->client: welcome{id}, full, snap{ph,sc,win,lim,opt:{time,score},tl (ms left, -1 = no limit),er (ms until end screen closes),players:[{id,name,team,x,y,z,yaw,pt,hp,w,alive,k,d,sl,ads,sp}]} @20Hz, respawn{x,z,prot,w}, shotFired{id,o,end,ends[]}, hit{k:'dealt'|'taken',dmg,head,kill,victim | ox,oz} (owner/victim only), kill{killer,victim,head}, died{by,head,respawnMs}, ammoUpdate{mag,res} (owner), weaponState{id,st:'reloading'|'idle'|'dead',dur} (all)
+Protocol (JSON over WebSocket) - current (M7.3)
+client->server: join{name}, team{team:1|2}, loadout{w} (gun for the NEXT spawn), opts{map,time,score,mode:'tdm'|'ffa'|'gun',bots:0|1|3|5,skill:'easy'|'normal'|'hard'} (lobby only), ready{r} (in a running match = join it), spawn (after 3 s dead), state{x,y,z,yaw,pitch,g,sl,ads} (sl 1=slide 2=crouch), fire{ads,ox,oy,oz,dx,dy,dz,rt}, reload, switch (main gun <-> pistol), leave (leave the match, stay in the room)
+server->client: welcome{id,maps:[{file,name}]}, full, snap{n (server ms),ph,sc,win (team, or player id in solo modes),lim,opt,tl,er,players:[{id,name,team,x,y,z,yaw,pt,hp,w,alive,k,d,a,ac,bt,sl,ads,sp,rd,ig,sk,g}]} @20Hz, respawn{x,y,z,prot,w}, weapon{w}, shotFired{id,o,end,ends[]}, hit{k:'dealt'|'taken',dmg,head,kill,victim,vid | ox,oz}, kill{killer,victim,head,kid,vid,team,w,mu,st,aid,dx,dz}, died{by,head,respawnMs,hp,w}, ammoUpdate{mag,res} (res -1 = infinite), weaponState{id,st:'reloading'|'idle'|'dead',dur}
 
 Code layout (lan-fps/)
-package.json, .gitignore, start-server.bat, README.md
-server/server.js (players, phases, per-player weapon, spawns, weapon state machine, fire() with pellets, timer/draw, regen/protection tick, snapshots)
-client/index.html (HUD, menus, lobby options + gun pickers, team tables, settings)
-client/src: main.js (wiring, input, gun pick, ADS/slide camera, loop), config.js, combat.js, map.js, world.js, net.js, player.js (movement, slide, ADS amount using the current gun's numbers, sens, kick, death cam), remote.js (other players, per-gun model, name tags, slide squash, ADS pose), viewmodel.js (first-person gun, 3 styles, same holo sight, separate scene), hud.js, settings.js, crosshair.js, audio.js (WebAudio synth)
+package.json, .gitignore, start-server.bat, check-files.bat, README.md
+server/: server.js (rules), bots.js (bot brain), nav.js (walkable squares on all floors, drops, jump pads, path finding), assets.js (finds sounds/maps/characters), check.js (file checker)
+client/index.html, ui.css (from my design), game.css (extra screens)
+client/assets: map.glb (first map, "Arena"), maps/ (extra maps), chars/ (12 skins, one shared skeleton), guns/ (rifle, smg, shotgun, sniper, pistol), fonts/, sounds/ (real sound files, named after the sound; step_1, step_2 = random versions)
+client/src: main.js (wiring, input, loop), config.js, combat.js, map.js, glb.js (model loader), guns.js (gun parts, animation, grips, icons), rig.js (character + arm/leg IK), remote.js (other players, deaths, dropped guns), viewmodel.js (first-person arms + gun), player.js (movement, recoil), aimassist.js, world.js (sky, sun shadows, edge wall, hills), fx.js (bullet marks, sparks, casings, dust), hud.js, settings.js, crosshair.js, audio.js (synth sounds, file replacement, announcer), net.js
 
 Game rules
-TDM, Red=1/Blue=2, no auto-balance, uneven allowed, >=1 per team to start, anyone can Start and change the lobby options. Match ends at the kill limit (10/20/30) or the time limit (none/3/5/10 min); higher score wins on time, equal = DRAW. End screen (aligned tables, countdown) -> lobby after 10 s. No friendly fire, late joiners pick a team and spawn in. Hidden spawn points reshuffled every 8 s. Controls: WASD, mouse, Space jump, Shift slide (player slide), LMB fire, RMB ADS (or toggle), R reload, Tab scoreboard, Esc pause/Settings, 1/2/3 on the death screen = gun for the next life.
+Modes: Teams (TDM), Solo (everyone against everyone), Guns (gun game: smg, rifle, shotgun, sniper, pistol, 2 kills each).
+Red=1/Blue=2, new players go to the smaller team, Switch team in the lobby, uneven allowed. Starts when everyone is ready and both teams have a player (Solo/Guns: 2 players). Ends at 10/20/30 kills or none/3/5/10 min; equal = DRAW. End screen 10 s -> lobby. No friendly fire in Teams; late joiners can join a running match. Manual respawn: Space after 3 s. Random skin per player; shirt in team colour (Solo/Guns: own colours).
+Bots fill each side to 1/3/5 (default off), Easy/Mid/Hard; a person replaces a bot. They use all floors, ramps, drops and jump pads.
+100 HP. Regen starts 4 s after damage, 4 HP/s. Kill = +25 HP. Assist = 30+ damage. 3 s spawn protection (ends on firing).
+Shift = slide when running, crouch when standing still. Aim assist default 20 %. ` toggles FPS. No ping. Controls: WASD, Space, LMB, RMB aim, R, Q or wheel = pistol, Tab, Esc settings, 1-4 on the death screen.
+Shadows: Auto switches them off after 3 slow seconds (below about 42 FPS).
 
-Weapons (config.js weapons{}; numbers are mine, change on request)
-Rifle 600 rpm 22 dmg mag 30/120; SMG 900 rpm 16 dmg mag 40/160, shorter range; Shotgun 80 rpm, 8 pellets x 12 dmg, mag 6/30, heavy falloff. Each player picks ONE gun in the lobby, can use only it during a life, and on death keeps it (default) or changes it, applied at the next spawn (auto respawn after 3 s). 100 HP, regen after 5 s (8 HP/s), 3 s spawn protection (ends on firing). Hitscan, no lag compensation. Head sphere 0.25 m, body capsule 0.35 m (lower while sliding). Slide: Shift while moving (>=3 m/s) on ground, 10 -> 2.5 m/s over 0.9 s, 1.2 s cooldown, jump/wall cancels.
-
-Assets (I supply)
-.glb models (1 unit = 1 m), textures <=2048px, .ogg/.mp3 sounds, supplied once the game is playable. Placeholders until then (viewmodel.js buildGun(id) keeps named parts mag, slide, lhand, muzzle, dot; remote.js gunMesh(id) keeps userData.flash; audio.js SOUNDS can be swapped for files).
-
-Deadshot.io inspiration (not copying; LAN-only, so no shop/locker/accounts/coins/challenges/party/region)
-Done: top score bar + timer, HP/ammo layout, elimination banner, slide hint, "Eliminated by" wording, end-screen tables. Candidates still open: Leave Match on pause menu, Play Again / Return to Lobby buttons, Ping column (needs ping measurement), spectate killer while dead, manual respawn on Space.
+Weapons (config.js weapons{}), infinite ammo with reloading
+Rifle 600 rpm, 22 dmg, mag 30. SMG 900 rpm, 16 dmg, mag 40. Shotgun 80 rpm, 8x12 dmg, mag 6. Sniper 45 rpm, body 90 (leaves 10 HP), head kills, mag 5, scope. Pistol (everyone's second gun) 380 rpm, 26 dmg, mag 12, one shot per click.
+Recoil moves the real aim, capped (degrees per shot / cap): SMG .1/.7, Rifle .5/3.5, Shotgun 4.5/8, Sniper 7/9.
 
 Milestones
-1-6 DONE. 6.1 (current): timer + options + draw + gun select/change on death + end-screen alignment, DELIVERED as lan-fps-m6.1.zip (server verified with simulated clients; browser UI NOT yet tested by me). 7: integrate my assets, polish, 10-PC LAN test, then bots.
+1-6.1 DONE. 7 map, guns, characters, UI DELIVERED. 7.1 bots, 2 new modes, pistol, lag compensation, shadows, effects, deaths, sounds, HUD additions DELIVERED. 7.2 (current): automatic sounds/maps/characters, map picker, file checker, bots on all floors DELIVERED. 7.3 (current): leave match / leave game, Settings buttons outside a match, crosshair page (presets, editor, share code), bug fixes DELIVERED as lan-fps-m7.3.zip (tested by the developer with scripts and one browser). Left: my own test, 10-PC LAN test, then the assets I send.
 
 How to work with me
 Complete files with exact paths + Windows commands; small testable steps; explain briefly (I'm a student); no external CDNs/online services at runtime; ask before changing any decision above; end every reply with this updated handoff prompt.
 
 Current status
-M6.1 awaiting my browser test (two windows): lobby options + gun buttons, death-screen keys 1-3, timer in the score bar, end-screen alignment, ADS dot on SMG/Shotgun. Open questions: manual respawn on Space? Ping column / Play Again buttons? More guns (sniper)? Next: fix whatever my test finds, then extras I pick, then Milestone 7.
-
-no need of ping, give fps if pressing "`", toggle
-Manual spawn
-add aim assist (default at 20%)
-I am thinking of adding sniper also, if body shot, leave player at 10 hp, if headshot, then oneshot dead
-on kill, regen health by 25%
-normal rate is start 4s after damage, 4hp per second
-if the player is not moving, then he should crouch
-Add recoil, more for shotgun, almost none for for smg and highest for sniper, capped to some limit instead of infinitely going up
-I also added map
-infinite ammo, but you should not remove the reloading
-only show the remaining ammo count, for eg, if i shoot a bullet from a gun that has 40 bullets, then it should show 39, there is no fraction as the number of bullets is infinite
-I have added almost all the models
+M7.3 awaiting my test. Not tested yet: real mouse lock on school PCs, sounds and announcer by ear, 10 PCs at once. Waiting for from me: test results, real sound files, rigged Banana, more maps, more animations. No open questions.
