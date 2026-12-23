@@ -13,6 +13,12 @@ const LOOK = {
   shotgun: { hip: [0.16, -0.195, -0.3], kick: 1.5, max: 1.6 },
   sniper: { hip: [0.16, -0.2, -0.28], kick: 1.8, max: 1.9 },
   pistol: { hip: [0.12, -0.165, -0.38], kick: 0.9, max: 1.3 },
+  ak: { hip: [0.16, -0.2, -0.3], kick: 0.6, max: 1.2 },
+  burst: { hip: [0.16, -0.2, -0.26], kick: 0.4, max: 0.9 },
+  heavy: { hip: [0.16, -0.2, -0.3], kick: 0.32, max: 0.7 },
+  sawed: { hip: [0.15, -0.19, -0.32], kick: 1.7, max: 1.8 },
+  dmr: { hip: [0.16, -0.2, -0.28], kick: 1.0, max: 1.4 },
+  revolver: { hip: [0.12, -0.17, -0.38], kick: 1.6, max: 1.7 },
 };
 const ease = x => x * x * (3 - 2 * x), clamp01 = x => Math.max(0, Math.min(1, x));
 
@@ -39,6 +45,7 @@ export class ViewModel {
   resize(aspect) { this.camera.aspect = aspect; this.camera.updateProjectionMatrix(); }
   // --- events from the network layer ---
   draw(dur = 0.45) { this.gun.stopReload(); this.draw_ = { t: 0, dur }; } // raise after spawning or changing gun
+  toss() { this.tossT = 0; } // the gun dips for a moment while the hand uses a power
   startReload(dur) { this.draw_ = null; this.gun.startReload(dur); }
   stopReload() { this.gun.stopReload(); }
   fire() { this.kick = Math.min(this.look.max, this.kick + this.look.kick); this.gun.fire(1 - 0.65 * this.ads); } // small flash when aimed so it does not hide the target
@@ -83,6 +90,7 @@ export class ViewModel {
     // reload / pump / bolt: the gun leans so that you see the hands work
     const t = this.gun.tilt; rz += -0.45 * t; rx += 0.22 * t; ry += 0.12 * t; py += 0.02 * t * h; px += -0.03 * t * h;
 
+    if (this.tossT < 0.4) { this.tossT += dt; const q = Math.sin(Math.min(1, this.tossT / 0.4) * Math.PI); py -= 0.07 * q; rx -= 0.18 * q; rz += 0.2 * q; }
     if (this.draw_) { // the gun rises from below after spawning
       const D = this.draw_; D.t += dt; const p = clamp01(D.t / D.dur), dip = 1 - ease(p);
       py += -0.3 * dip; rx += -0.7 * dip; rz += 0.25 * dip; if (p >= 1) this.draw_ = null;

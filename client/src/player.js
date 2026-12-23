@@ -20,9 +20,8 @@ export class Player {
     this.crouching = false;
     this.adsWant = false; this.adsAmt = 0; // adsWant is set by main.js (mouse), adsAmt animates 0 -> 1
     this.assistSlow = 1; this.mouseT = 9;  // aim assist: slows the mouse on a target / seconds since the mouse last moved
-    addEventListener('keydown', e => this.keys[e.code] = true);
-    addEventListener('keyup', e => this.keys[e.code] = false);
-    addEventListener('blur', () => { this.keys = {}; });
+    this.dashT = 0; this.dashDir = { x: 0, z: 0 }; // power "Dash"
+    addEventListener('blur', () => { this.keys = {}; }); // keys = { forward, back, left, right, jump, slide }, set by main.js (keyboard) and touch.js
     addEventListener('mousemove', e => { if (document.pointerLockElement) this.look(e.movementX, e.movementY, settings.sens, settings.adsSens); });
     this.stick = null; // touch joystick (touch.js): { x, y = direction, n = 0..1 how far }
   }
@@ -41,7 +40,7 @@ export class Player {
   spawn(p) {
     this.pos.set(p.x, p.y || 0, p.z); this.vy = 0; this.yaw = Math.atan2(p.x, p.z); this.pitch = 0; this.dead = false; this.deadT = 0; // face the map centre
     this.recWant = { p: 0, y: 0 }; this.rec = { p: 0, y: 0 };
-    this.sliding = this.crouching = false; this.slideCd = 0; this.adsAmt = 0; this.eye = PL.eye; this.h = PL.height;
+    this.sliding = this.crouching = false; this.slideCd = this.dashT = 0; this.adsAmt = 0; this.eye = PL.eye; this.h = PL.height;
   }
   kick() { // one shot: the aim really moves. The closer to the limit (recoil.max), the smaller each further kick.
     const R = this.weapon.recoil, m = 1 + (this.ad.recoilMult - 1) * ease(this.adsAmt), max = R.max * RAD, w = this.recWant;
@@ -62,19 +61,24 @@ export class Player {
     const p = this.aimPitch, y = this.aimYaw, cp = Math.cos(p);
     return out.set(-Math.sin(y) * cp, Math.sin(p), -Math.cos(y) * cp);
   }
+  dash(speed, time) { // burst in the direction you walk (or look, if you stand still)
+    const w = this.wish(); this.dashDir = w.wants ? { x: w.x, z: w.z } : { x: -Math.sin(this.yaw), z: -Math.cos(this.yaw) };
+    this.dashT = time; this.dashSpeed = speed; this.vy = Math.max(0, this.vy); this.endSlide(); this.crouching = false;
+  }
+  wish() { // the direction the keys or the joystick ask for (unit vector on the floor)
+    const k = this.keys, st = this.stick, f = st ? -st.y : (k.forward ? 1 : 0) - (k.back ? 1 : 0), s = st ? st.x : (k.right ? 1 : 0) - (k.left ? 1 : 0);
+    if (!f && !s) return { x: 0, z: 0, wants: false };
+    const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw), x = -sin * f + cos * s, z = -cos * f - sin * s, l = Math.hypot(x, z); return { x: x / l, z: z / l, wants: true };
+  }
   get slideReady() { return this.slideCd <= 0 && !this.sliding; }
   endSlide() { if (this.sliding) { this.sliding = false; this.slideCd = SL.cooldown; } }
 
   update(dt) {
-    const k = this.keys, st = this.stick, f = st ? -st.y : (k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0), s = st ? st.x : (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0);
-    const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
-    let wx = 0, wz = 0; // wanted move direction (unit)
-    if (f || s) { wx = -sin * f + cos * s; wz = -cos * f - sin * s; const len = Math.hypot(wx, wz); wx /= len; wz /= len; }
-    const wants = !!(f || s);
+    const k = this.keys, st = this.stick, { x: wx, z: wz, wants } = this.wish();
 
     // ---- Shift: slide while running, crouch (hold) while standing still ----
     this.slideCd = Math.max(0, this.slideCd - dt);
-    const shift = !!(k.ShiftLeft || k.ShiftRight);
+    const shift = !!k.slide;
     if (shift && !this.shiftPrev && !this.sliding && !this.crouching && this.slideCd <= 0 && this.onGround && wants && this.speed >= SL.minSpeed) {
       this.sliding = true; this.slideT = 0; this.slideDir = { x: wx, z: wz };
     }
@@ -91,7 +95,8 @@ export class Player {
     if (this.sliding) { const v = SL.speed + (SL.endSpeed - SL.speed) * ease(Math.min(1, this.slideT / SL.time)); vx = this.slideDir.x * v; vz = this.slideDir.z * v; }
     else if (wants) { const v = (this.crouching ? CR.speed : PL.walkSpeed) * (1 + (this.ad.speedMult - 1) * ease(this.adsAmt)) * (st ? st.n : 1); vx = wx * v; vz = wz * v; }
 
-    if (k.Space && this.onGround && !(this.crouching && !shift)) { this.vy = PL.jumpSpeed; this.onGround = false; this.endSlide(); this.crouching = false; } // jumping cancels a slide
+    if (this.dashT > 0) { this.dashT -= dt; const v = this.dashSpeed; vx = this.dashDir.x * v; vz = this.dashDir.z * v; if (this.vy < 0) this.vy = 0; }
+    if (k.jump && this.onGround && !(this.crouching && !shift)) { this.vy = PL.jumpSpeed; this.onGround = false; this.endSlide(); this.crouching = false; } // jumping cancels a slide
     this.padded = false;
     if (this.vy <= 1 && this.map.padAt(this.pos)) { this.vy = PL.padSpeed; this.onGround = false; this.endSlide(); this.padded = true; }
 

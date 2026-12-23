@@ -19,10 +19,14 @@ class Stage { // a small extra 3D scene with one character
   draw(dt = 0) { if (!this.rig) return; this.mixer.update(dt); this.rig.model.rotation.y = this.angle; this.R.render(this.scene, this.cam); }
 }
 
+async function pictures(model) { // some characters have pictures on their skin (textures); wait until those are loaded, or the portrait is black
+  const maps = []; model.traverse(o => { for (const m of [o.material].flat()) if (m && m.map) maps.push(m.map); });
+  for (let i = 0; i < 60 && maps.some(m => !m.image); i++) await new Promise(r => setTimeout(r, 50));
+}
 let studio = null, queue = Promise.resolve(); const made = new Map();
 export function drawPortrait(id) { // head and shoulders, one after the other. Returns a promise of a picture address
   if (!made.has(id)) made.set(id, queue = queue.catch(() => {}).then(async () => {
-    studio ||= new Stage(128, 128); studio.angle = 0.3; studio.cam.position.set(0, 1.62, 2.1); studio.cam.lookAt(0, 1.52, 0); await studio.set(id); studio.draw(); return studio.R.domElement.toDataURL('image/png');
+    studio ||= new Stage(128, 128); studio.angle = 0.3; studio.cam.position.set(0, 1.62, 2.1); studio.cam.lookAt(0, 1.52, 0); await studio.set(id); await pictures(studio.rig.model); studio.draw(); return studio.R.domElement.toDataURL('image/png');
   }));
   return made.get(id);
 }

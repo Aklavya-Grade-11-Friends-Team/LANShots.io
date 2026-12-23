@@ -8,45 +8,53 @@
 <canvas id="cross" width="200" height="200"></canvas>
 <svg id="hit" width="48" height="48" viewBox="-24 -24 48 48"><g stroke="currentColor" stroke-width="3.5" stroke-linecap="round">
   <line x1="-15" y1="-15" x2="-6" y2="-6"/><line x1="15" y1="-15" x2="6" y2="-6"/><line x1="-15" y1="15" x2="-6" y2="6"/><line x1="15" y1="15" x2="6" y2="6"/></g></svg>
-<div id="nums"></div><div id="dmgs"></div><div id="vigLow"></div><div id="vigProt"></div>
+<div id="nums"></div><div id="dmgs"></div><div id="vigLow"></div><div id="vigProt"></div><div id="smoked"></div><div id="blind"></div>
 
 <!-- everything in #ui is designed for 1280x720 and scaled to the window (main.js fitUI) -->
 <div id="ui">
   <div id="hud" class="b"><div class="scene">
     <div class="top"><div class="s sl" id="s1" style="background:var(--red)">0</div><div class="t sl" id="timer">-</div><div class="s sl" id="s2" style="background:var(--blue)">0</div></div>
     <div class="feed" id="feed"></div>
-    <div class="f" id="prot"></div><div class="f" id="elim"></div><div class="f" id="medal"></div>
+    <div class="f" id="prot"></div><div class="f" id="spot">Enemies see you</div><div class="f" id="elim"></div><div class="f" id="medal"></div>
     <div class="hp"><div class="hpn"><svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg><span class="f" id="hptext">100</span></div>
       <div class="seg10" id="hpseg"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-      <div class="slide">Slide<div class="trk"><u id="slideFill"></u></div><span id="slideText">Ready</span></div></div>
-    <div class="ammo"><div class="f"><span id="ammoMag">0</span><small id="ammoRes"> / ∞</small></div><div class="f" id="gunName" style="font-size:30px;color:var(--yel)">Rifle</div></div>
-    <div class="hint" id="hint">Shift to slide</div>
+      <div class="slide" id="slideBar"><div class="trk"><u id="slideFill"></u></div></div></div>
+    <div class="pows" id="pows"><div class="pow"></div><div class="pow"></div></div>
+    <div class="ammo" id="ammo"><img id="gunIcon" alt=""><div class="f"><span id="ammoMag">0</span><small id="ammoRes"> / ∞</small></div></div>
+    <div class="hint" id="hint"></div>
   </div></div>
 
   <div id="s-dead" class="b"><div class="dead"><div class="mute">Eliminated by</div><div class="f" id="deadBy" style="font-size:120px;font-style:italic"></div>
-    <div class="gun" id="deadGuns"></div><div class="mute" id="deadInfo"></div><div class="mute" id="deadPick">Pick your gun for the next life</div>
-    <div class="f" id="deadTimer" style="font-size:44px;color:var(--yel)"></div><button class="btn y tc" id="spawnBtn">Spawn</button><div class="mute pc">Esc: settings, crosshair, leave</div><button class="btn tc" data-open="settings">Settings, leave</button></div></div>
+    <div class="gun" id="deadGuns"></div><div class="mute" id="deadInfo"></div>
+    <div class="f" id="deadTimer" style="font-size:44px;color:var(--yel)"></div><button class="btn y tc" id="spawnBtn">Spawn</button><div class="mute pc" id="deadKeys"></div><div class="acts tc"><button class="btn" data-page="loadout">Loadout</button><button class="btn" data-open="settings">Menu</button></div></div></div>
 
   <div id="s-play" class="b"><button class="btn y" id="playBtn" style="height:72px;font-size:38px">Click to play</button></div>
 
   <div id="s-join" class="b split"><form class="join" id="joinForm" autocomplete="off"><div class="f logo">LAN<b>Shots</b><small>.io</small></div>
-    <div class="mute" style="width:100%;text-align:left">Pick a name. You choose your character in the lobby.</div><input id="name" maxlength="16" aria-label="Your name" spellcheck="false">
-    <button class="btn y" id="connect" style="width:100%;height:68px;font-size:34px">Join game</button><button type="button" class="btn" data-open="settings">Settings and crosshair</button><div class="mute" id="status"></div></form></div>
+    <input id="name" maxlength="16" aria-label="Your name" spellcheck="false">
+    <button class="btn y" id="connect" style="width:100%;height:68px;font-size:34px">Join game</button><button type="button" class="btn" data-open="settings">Settings</button><div class="mute" id="status"></div></form></div>
 
   <div id="s-lobby" class="b split"><div class="tri"></div><div class="pad">
-    <div style="display:flex;justify-content:space-between;align-items:baseline"><div class="f" style="font-size:64px;font-style:italic">Get ready</div><div class="acts"><div class="mute" id="roomCount"></div><button class="btn bl" id="copyLink" style="display:none">Copy online link</button><button class="btn y" id="openSkins">Character</button><button class="btn" data-open="settings">Settings</button><button class="btn" data-open="crosshair">Crosshair</button><button class="btn r" data-quit>Leave</button></div></div>
+    <div style="display:flex;justify-content:space-between;align-items:baseline"><div class="f" style="font-size:64px;font-style:italic">Get ready</div><div class="acts"><div class="mute" id="roomCount"></div><button class="btn bl" id="copyLink" style="display:none">Copy online link</button><button class="btn" data-open="settings">Settings</button><button class="btn r" data-quit>Leave</button></div></div>
     <div class="teams"><div class="team" id="lobbyRed"></div>
-      <div class="vs"><div class="f">VS</div><div class="lab" id="mapLab">Map</div><div class="seg" id="optMap"></div><div class="lab">Mode</div><div class="seg" id="optMode"></div><div class="lab">Time limit</div><div class="seg" id="optTime"></div><div class="lab">Kills to win</div><div class="seg" id="optScore"></div><div class="lab">Bots: fill teams to</div><div class="seg" id="optBots"></div><div class="lab">Bot skill</div><div class="seg" id="optSkill"></div>
-        <button class="btn bl" id="switchTeam" style="height:44px;font-size:20px;padding:0 18px">Switch team</button></div>
+      <div class="vs"><div class="f" id="sumMap"></div><div class="sum" id="sumText"></div><button class="btn" data-page="match" id="openMatch">Change match</button><button class="btn" id="switchTeam">Switch team</button></div>
       <div class="team" id="lobbyBlue"></div></div></div>
-    <div class="bar"><div class="gun" id="lobbyGuns"></div>
-      <div style="text-align:right"><div class="pips" id="pips" style="justify-content:flex-end"></div><div class="mute" id="readyText" style="margin:6px 0 0"></div></div>
+    <div class="bar"><button class="chip" data-page="skins" id="chipSkin"></button><button class="chip" data-page="loadout" id="chipGun"></button><div class="mute" id="readyText"></div>
       <button class="btn y" id="readyBtn" style="height:72px;width:300px;font-size:38px">I'm ready</button></div></div>
 
+  <div id="s-match" class="b"><div class="tri"></div><div class="pad">
+    <div class="head"><div class="f">Match</div><button class="btn y" data-page="">Done</button></div>
+    <div id="matchRows"><div class="row" id="mapRow"><span>Map</span><div class="ctl"><div class="seg" id="optMap"></div></div></div><div class="row"><span>Mode</span><div class="ctl"><div class="seg" id="optMode"></div></div></div><div class="row"><span>Powers</span><div class="ctl"><div class="seg" id="optPw"></div></div></div><div class="row"><span>Minutes</span><div class="ctl"><div class="seg" id="optTime"></div></div></div><div class="row"><span>Kills to win</span><div class="ctl"><div class="seg" id="optScore"></div></div></div><div class="row"><span>Players per team, filled with bots</span><div class="ctl"><div class="seg" id="optBots"></div></div></div><div class="row"><span>Bot skill</span><div class="ctl"><div class="seg" id="optSkill"></div></div></div></div></div></div>
+
+  <div id="s-loadout" class="b"><div class="tri"></div><div class="pad">
+    <div class="head"><div class="f">Loadout</div><button class="btn y" data-page="">Done</button></div>
+    <div class="load"><div class="lcol"><div class="lab">Main gun</div><div class="ggrid" id="loadGuns"></div><div class="lab">Sidearm</div><div class="ggrid" id="loadSide"></div></div>
+      <div class="lcol"><div class="stats" id="loadStats"></div><div class="lab" id="powLab">Powers: pick two</div><div class="plist" id="loadPows"></div></div></div></div></div>
+
   <div id="s-skins" class="b split"><div class="tri"></div><div class="pad">
-    <div style="display:flex;justify-content:space-between;align-items:center"><div class="f" style="font-size:64px;font-style:italic">Your character</div><button class="btn y" id="closeSkins">Done</button></div>
+    <div style="display:flex;justify-content:space-between;align-items:center"><div class="f" style="font-size:64px;font-style:italic">Your character</div><button class="btn y" data-page="">Done</button></div>
     <div class="skins"><div class="stage"><canvas id="skinView" width="520" height="760"></canvas><div class="f" id="skinTitle"></div></div><div class="skgrid" id="skinGrid"></div></div>
-    <div class="mute">Every character can be worn by one player. In team games the shirt gets the colour of your team.</div></div></div>
+    </div></div>
 
   <div id="s-end" class="b split"><div class="tri"></div><div class="pad">
     <div style="display:flex;justify-content:space-between;align-items:baseline"><div class="f" id="winText" style="font-size:64px;font-style:italic"></div><div class="acts"><div class="mute" id="endCount"></div><button class="btn r" data-quit>Leave game</button></div></div>
@@ -55,7 +63,7 @@
   <div id="board"><div class="teams" id="boardTeams"></div></div>
 
   <div id="s-settings" class="b"><div class="tri"></div><div class="set"><div class="rail"><div class="f" style="font-size:44px;color:#fff;border:0">Settings</div>
-      <div class="tab on" data-tab="gameplay" tabindex="0" role="button">Gameplay</div><div class="tab" data-tab="crosshair" tabindex="0" role="button">Crosshair</div><div class="tab" data-tab="video" tabindex="0" role="button">Video</div><div class="tab" data-tab="audio" tabindex="0" role="button">Audio</div><div class="tab" data-tab="controls" tabindex="0" role="button">Controls</div>
+      <div class="tab on" data-tab="gameplay" tabindex="0" role="button">Gameplay</div><div class="tab" data-tab="controls" tabindex="0" role="button">Controls</div><div class="tab" data-tab="crosshair" tabindex="0" role="button">Crosshair</div><div class="tab" data-tab="video" tabindex="0" role="button">Video, sound</div>
       <button class="btn y" id="closeSettings" style="margin:auto 36px 0">Back to game</button><button class="btn" id="leaveMatch" style="margin:0 36px">Leave match</button><button class="btn r" id="quitGame" data-quit style="margin:0 36px">Leave game</button></div>
     <div class="panel" id="panel"></div></div></div>
 </div>

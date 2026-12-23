@@ -65,13 +65,33 @@ function blast(o, t, { crack, body, dur, low, lowDur, clack = 0 }) {
 }
 const chime = (o, t, notes, gap, len, gain) => notes.forEach((f, i) => tone(o, t + i * gap, len, f, f, gain, 'triangle'));
 
-const WET = { shot: 0.35, shot_smg: 0.25, shot_shotgun: 0.5, shot_sniper: 0.8, shot_pistol: 0.35, kill: 0.15, death: 0.3 }; // how much echo
+// A gun without its own sound file uses the file of a similar gun (if there is one), a little higher or lower.
+const LIKE = { shot_ak: ['shot', 0.9], shot_burst: ['shot', 1.08], shot_heavy: ['shot_smg', 0.86], shot_sawed: ['shot_shotgun', 0.9], shot_dmr: ['shot_sniper', 1.15], shot_revolver: ['shot_pistol', 0.8] };
+const WET = { shot_ak: 0.4, shot_burst: 0.35, shot_heavy: 0.3, shot_sawed: 0.6, shot_dmr: 0.6, shot_revolver: 0.5, boom: 0.9, flash: 0.5, shield: 0.3, scan: 0.5, shot: 0.35, shot_smg: 0.25, shot_shotgun: 0.5, shot_sniper: 0.8, shot_pistol: 0.35, kill: 0.15, death: 0.3 }; // how much echo
 const SOUNDS = {
   shot: (o, t) => blast(o, t, { crack: 2400, body: 1300, dur: 0.2, low: 52, lowDur: 0.13, clack: 0.045 }),
   shot_smg: (o, t) => blast(o, t, { crack: 3100, body: 1700, dur: 0.11, low: 75, lowDur: 0.08, clack: 0.035 }),
   shot_shotgun: (o, t) => blast(o, t, { crack: 1500, body: 850, dur: 0.42, low: 36, lowDur: 0.26 }),
   shot_sniper: (o, t) => { blast(o, t, { crack: 2900, body: 1000, dur: 0.6, low: 34, lowDur: 0.32 }); noise(o, t + 0.05, 0.9, 'lowpass', 900, 0.7, 0.35, 200); },
   shot_pistol: (o, t) => blast(o, t, { crack: 2700, body: 1500, dur: 0.15, low: 64, lowDur: 0.1, clack: 0.04 }),
+  shot_ak: (o, t) => { blast(o, t, { crack: 1900, body: 1000, dur: 0.26, low: 44, lowDur: 0.17, clack: 0.055 }); tone(o, t, 0.07, 190, 90, 0.35, 'triangle'); },
+  shot_burst: (o, t) => blast(o, t, { crack: 2900, body: 1500, dur: 0.14, low: 60, lowDur: 0.1, clack: 0.03 }),
+  shot_heavy: (o, t) => blast(o, t, { crack: 2100, body: 1150, dur: 0.16, low: 56, lowDur: 0.12, clack: 0.05 }),
+  shot_sawed: (o, t) => { blast(o, t, { crack: 1300, body: 720, dur: 0.5, low: 32, lowDur: 0.32 }); noise(o, t + 0.03, 0.5, 'lowpass', 600, 0.7, 0.4, 160); },
+  shot_dmr: (o, t) => { blast(o, t, { crack: 3100, body: 1200, dur: 0.36, low: 42, lowDur: 0.2, clack: 0.06 }); noise(o, t + 0.04, 0.5, 'lowpass', 1100, 0.7, 0.25, 250); },
+  shot_revolver: (o, t) => { blast(o, t, { crack: 2200, body: 1050, dur: 0.3, low: 46, lowDur: 0.2 }); tone(o, t, 0.05, 900, 300, 0.2, 'square'); },
+  dash: (o, t) => { noise(o, t, 0.32, 'bandpass', 500, 0.8, 0.9, 3200); tone(o, t, 0.22, 140, 420, 0.25, 'triangle'); },
+  heal: (o, t) => chime(o, t, [392, 494, 587, 784], 0.09, 0.5, 0.22),
+  throw: (o, t) => { noise(o, t, 0.16, 'bandpass', 700, 1, 0.5, 1900); click(o, t, 2100, 0.3); },
+  smoke: (o, t) => { noise(o, t, 1.1, 'lowpass', 2600, 0.5, 0.6, 350); tone(o, t, 0.16, 130, 60, 0.6); },
+  flash: (o, t) => { noise(o, t, 0.12, 'highpass', 1800, 0.7, 1.4); tone(o, t, 0.12, 300, 60, 1); },
+  ring: (o, t) => { tone(o, t, 1.6, 3100, 3050, 0.14); tone(o, t, 1.2, 4650, 4600, 0.05); },
+  boom: (o, t) => { blast(o, t, { crack: 900, body: 480, dur: 0.9, low: 26, lowDur: 0.55 }); noise(o, t + 0.05, 1.3, 'lowpass', 520, 0.7, 0.8, 90); noise(o, t + 0.25, 0.7, 'bandpass', 1900, 0.6, 0.12); },
+  scan: (o, t) => { tone(o, t, 0.5, 1250, 620, 0.3, 'triangle'); tone(o, t + 0.22, 0.6, 1250, 620, 0.16, 'triangle'); },
+  seen: (o, t) => { tone(o, t, 0.1, 740, 740, 0.28, 'square'); tone(o, t + 0.14, 0.16, 988, 988, 0.28, 'square'); },
+  shield: (o, t) => { tone(o, t, 0.45, 160, 640, 0.3, 'sawtooth'); noise(o, t, 0.35, 'bandpass', 2400, 2, 0.3, 700); },
+  ready: (o, t) => chime(o, t, [880, 1175], 0.05, 0.12, 0.12),
+  ui: (o, t) => { tone(o, t, 0.045, 620, 480, 0.16, 'triangle'); },
   whizz: (o, t) => noise(o, t, 0.16, 'bandpass', 3800, 5, 0.9, 1200),
   impact: (o, t) => { noise(o, t, 0.05, 'bandpass', 1500 + Math.random() * 1500, 1.5, 0.5); noise(o, t, 0.09, 'lowpass', 500, 0.8, 0.4); },
   shell: (o, t) => { const f = 3600 * vary(0.15); tone(o, t, 0.05, f, f * 0.98, 0.09, 'triangle'); tone(o, t + 0.09, 0.04, f * 1.1, f, 0.05, 'triangle'); },
@@ -107,7 +127,8 @@ const SOUNDS = {
 export function sfx(name, opts = {}) {
   if (!ctx || !SOUNDS[name]) return;
   const out = dest({ wet: WET[name], ...opts }), t = ctx.currentTime + (opts.delay || 0);
-  if (files[name]) { const s = ctx.createBufferSource(); s.buffer = files[name][Math.floor(Math.random() * files[name].length)]; s.connect(out); s.start(t); } else SOUNDS[name](out, t);
+  const [like, rate] = files[name] ? [name, 1] : LIKE[name] || ['', 1], list = files[like];
+  if (list) { const s = ctx.createBufferSource(); s.buffer = list[Math.floor(Math.random() * list.length)]; s.playbackRate.value = rate * vary(0.03); s.connect(out); s.start(t); } else SOUNDS[name](out, t);
   return out;
 }
 // Announcer: the voice built into Windows. Voices that need the internet are never used; without a local voice it stays silent.

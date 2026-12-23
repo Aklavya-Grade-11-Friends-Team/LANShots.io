@@ -1,11 +1,11 @@
 // Computer players. A bot is a normal player inside the server without a browser: it uses the same guns, damage and rules as everybody else.
 // Every tick: look for a visible enemy -> turn towards it (with aim errors) -> shoot in bursts; otherwise walk along a path.
-import { CONFIG, WEAPON_IDS, weaponOf } from '../client/src/config.js';
+import { CONFIG, WEAPON_IDS, POWER_IDS, weaponOf } from '../client/src/config.js';
 import { Nav, flight, flyPoint } from './nav.js';
 
 const P = CONFIG.player, RAD = Math.PI / 180, rnd = (a, b) => a + Math.random() * (b - a), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 // distance (m) each gun likes, and how often it fires one after the other at that distance
-const LIKES = { rifle: 14, smg: 8, shotgun: 4, sniper: 28, pistol: 10 };
+const LIKES = { rifle: 14, smg: 8, shotgun: 4, sniper: 28, pistol: 10, ak: 14, burst: 17, heavy: 10, sawed: 3, dmr: 24, revolver: 11 };
 
 export class Bots {
   // game: { map, players (Map), isEnemy(a, b), fire(p, msg, now), reload(p, now), respawn(p), skill() }
@@ -17,11 +17,25 @@ export class Bots {
     p.yaw = Math.atan2(p.x, p.z); p.pitch = 0;
   }
   nextGun() { return WEAPON_IDS[Math.floor(Math.random() * WEAPON_IDS.length)]; }
+  nextPowers() { return POWER_IDS.filter(k => k !== 'dash').sort(() => Math.random() - 0.5).slice(0, CONFIG.powers.pick); } // bots walk on their own paths, so no dash
+  power(p, b, foe, now) { // is this a good moment for one of my powers?
+    if (now < (b.powAt || 0)) return; b.powAt = now + rnd(500, 1100);
+    const near = foe ? Math.hypot(foe.x - p.x, foe.z - p.z) : 0, dir = up => { const y = p.yaw, c = Math.cos(up); return { x: -Math.sin(y) * c, y: Math.sin(up), z: -Math.cos(y) * c }; };
+    p.pow.forEach((k, i) => {
+      if (now < (p.pcd[k] || 0)) return; let up = null;
+      if (k === 'heal') { if (p.hp < 50) up = 0; }
+      else if (k === 'scan') { if (!foe && Math.random() < 0.12) up = 0; }
+      else if (k === 'shield') { if (foe && near > 7 && p.hp < 65) up = 0; }
+      else if (k === 'smoke') { if (foe && near > 10 && p.hp < 45) up = -0.1; }
+      else if (foe && near > 7 && near < 20 && now - b.sawAt > 600 && Math.random() < 0.3) up = Math.atan2(foe.y - p.y, near) + (near - 7) * 0.02; // flash, grenade
+      if (up !== null && this.G.power(p, i, dir(up), now) && k === 'scan' && p.scanned && p.scanned.length) { const q = this.G.players.get(p.scanned[0]); if (q) { b.hunt = { x: q.x, y: q.y, z: q.z }; b.repath = 0; } }
+    });
+  }
   hurt(p, by) { if (p.brain && !p.brain.foe && by.alive) { p.brain.hunt = { x: by.x, y: by.y, z: by.z }; p.brain.repath = 0; } } // shot from somewhere: go and look
 
   sees(p, q) {
     const ex = p.x, ey = p.y + P.eye, ez = p.z, S = q.sl === 1 ? P.slide : q.sl === 2 ? P.crouch : P;
-    for (const h of [S.bodyY1, S.headY]) { const dx = q.x - ex, dy = q.y + h - ey, dz = q.z - ez, l = Math.hypot(dx, dy, dz); if (l < 0.01 || this.G.map().raycast({ x: ex, y: ey, z: ez }, { x: dx / l, y: dy / l, z: dz / l }, l) >= l) return true; }
+    for (const h of [S.bodyY1, S.headY]) { const dx = q.x - ex, dy = q.y + h - ey, dz = q.z - ez, l = Math.hypot(dx, dy, dz); if (this.G.smoked({ x: ex, y: ey, z: ez }, { x: q.x, y: q.y + h, z: q.z })) continue; if (l < 0.01 || this.G.map().raycast({ x: ex, y: ey, z: ez }, { x: dx / l, y: dy / l, z: dz / l }, l) >= l) return true; }
     return false;
   }
   look(p, b, now) { // pick the best visible enemy (checked a few times per second)
@@ -38,8 +52,9 @@ export class Bots {
     const b = p.brain || (p.brain = Bots.brain());
     if (!p.alive) { if (!b.spawnWait) b.spawnWait = p.spawnAt + rnd(200, 1500); else if (now >= b.spawnWait) this.G.respawn(p); return; }
     const K = this.G.skill(), W = weaponOf(p.wid);
-    if (now >= b.nextLook) this.look(p, b, now);
-    const foe = b.foe; let wantYaw = null, wantPitch = 0;
+    if (now < p.blindUntil) b.foe = null; // flashed: sees nothing
+    else if (now >= b.nextLook) this.look(p, b, now);
+    const foe = b.foe; if (p.pow.length) this.power(p, b, foe, now); let wantYaw = null, wantPitch = 0;
     if (foe) {
       const S = foe.sl === 1 ? P.slide : foe.sl === 2 ? P.crouch : P, dx = foe.x - p.x, dz = foe.z - p.z, d = Math.hypot(dx, dz), dy = foe.y + S.bodyY1 - 0.15 - (p.y + P.eye);
       if (now > b.errAt) { b.errAt = now + rnd(250, 600); const e = K.error * RAD * (now - b.sawAt < 1500 ? 1.3 : 0.8); b.err = { x: rnd(-e, e), y: rnd(-e, e) * 0.6 }; }

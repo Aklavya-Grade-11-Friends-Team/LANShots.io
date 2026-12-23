@@ -5,8 +5,12 @@ import { MAP_FILE } from './map.js';
 import { Player } from './player.js';
 import { connect } from './net.js';
 import { Remotes } from './remote.js';
-import { CONFIG, WEAPON_IDS, SECONDARY, weaponOf } from './config.js';
-import { settings, initSettingsUI, setSetting, refreshSettingsUI, openTab, click } from './settings.js';
+import { CONFIG, WEAPON_IDS, SIDEARMS, POWERS, POWER_IDS, weaponOf, nameOfKill } from './config.js';
+import { settings, initSettingsUI, setSetting, refreshSettingsUI, openTab, click, onEditLayout } from './settings.js';
+import { actionOf, keyName } from './keys.js';
+import { icon, iconURL } from './icons.js';
+import { PowerFx } from './powerfx.js';
+import { smokeBlocks } from './powers.js';
 import { drawCrosshair } from './crosshair.js';
 import { initAudio, setVolume, sfx, reloadSounds, stopReloadSounds, reloadDone, say } from './audio.js';
 import { ViewModel } from './viewmodel.js';
@@ -14,7 +18,7 @@ import { loadGuns, gunIcons } from './guns.js';
 import { Fx } from './fx.js';
 import { aimAssist } from './aimassist.js';
 import * as hud from './hud.js';
-import { touch, initTouch, sizeTouch, showTouch, updateTouch, fullScreen } from './touch.js';
+import { touch, initTouch, sizeTouch, showTouch, updateTouch, fullScreen, powerButtons, editTouch, closeEdit } from './touch.js';
 import { portrait, showPreview, skinName } from './skins.js';
 
 const $ = id => document.getElementById(id);
@@ -32,7 +36,7 @@ try { [world] = await Promise.all([buildWorld(scene), loadGuns(), document.fonts
 catch (e) { $('loading').textContent = 'Could not load the game files'; throw e; }
 $('loading').remove();
 let map = world.map, maps = [], mapFile = MAP_FILE, mapBusy = false; // maps = all arenas of the server, mapFile = the one I have loaded
-const player = new Player(camera, map), remotes = new Remotes(scene, map), fx = new Fx(scene, map), icons = gunIcons();
+const player = new Player(camera, map), remotes = new Remotes(scene, map), fx = new Fx(scene, map), pfx = new PowerFx(scene, fx), icons = { ...gunIcons(), boom: iconURL('boom') }, powBoxes = [...$('pows').children];
 remotes.onStep = (r, quiet) => { const p = r.root.position, at = spatial(p.x, p.y, p.z); if (at.dist < 30) sfx('step', { ...at, gain: at.gain * (quiet ? 0.12 : r.team && r.team === myTeam() ? 0.5 : 1.5) }); }; // enemies are louder than friends, crouching is almost silent
 remotes.onFall = r => { const p = r.root.position; sfx('fall', spatial(p.x, p.y, p.z)); fx.dust(p); };
 const vm = new ViewModel(innerWidth / innerHeight);
@@ -40,19 +44,24 @@ const vm = new ViewModel(innerWidth / innerHeight);
 // ---------- state ----------
 let curW = weaponOf(CONFIG.defaultWeapon); // the gun I am holding right now (set on every spawn)
 let myPick = CONFIG.defaultWeapon;          // the gun I chose for my next spawn
-try { const g = localStorage.getItem('lanshots.gun'); if (WEAPON_IDS.includes(g)) myPick = g; $('name').value = localStorage.getItem('name') || ''; } catch {}
+let mySide = SIDEARMS[0], myPow = [...CONFIG.powers.default]; // sidearm and the two powers for my next spawn
+try {
+  const g = localStorage.getItem('lanshots.gun'), l = JSON.parse(localStorage.getItem('lanshots.loadout') || '{}'); if (WEAPON_IDS.includes(g)) myPick = g; $('name').value = localStorage.getItem('name') || '';
+  if (SIDEARMS.includes(l.s)) mySide = l.s; if (Array.isArray(l.p) && l.p.length === 2 && l.p[0] !== l.p[1] && l.p.every(k => POWER_IDS.includes(k))) myPow = l.p;
+} catch {}
+let pows = [], burstLeft = 0; // my powers in this life [{ k, ready (ms) }] / shots of a burst that still have to come
 let net = null, myId = null, sendTimer = 0, alive = false, firing = false, lastUI = 0;
 let S = { ph: 'lobby', players: [], me: null, sc: [0, 0], win: 0, tl: -1, er: 0, opt: { time: CONFIG.match.defaultTime, score: CONFIG.match.defaultScore } };
 const W = { mag: 0, res: 0, st: 'idle' };   // my weapon info, sent by the server (ammoUpdate / weaponState)
 let needDraw = false, protUntil = 0, deadUntil = 0, deadBy = '', lastFireSend = 0;
 let adsHeld = false, adsToggle = false, wasAds = false, wasSliding = false, fovKick = 0;
 let settingsOpen = false, boardOpen = false, stepAcc = 0, frames = 0, fpsT = performance.now();
-let skins = [], mySkin = '', skinsOpen = false, link = '';  // all characters of the server / the one I like / skin screen open / online address ('' = LAN only)
+let skins = [], mySkin = '', page = '', link = '';  // all characters of the server / the one I like / open page: skins, loadout, match or '' / online address ('' = LAN only)
 try { mySkin = localStorage.getItem('lanshots.skin') || ''; } catch {}
 let rtt = 0, pingT = 0, late = 0, viewDelay = CONFIG.lag.viewDelay * 1000; // connection: round trip (ms), how unevenly snapshots arrive (ms), how far in the past others are shown (ms)
 const mine = { next: 0, open: 0, at: 0 };          // my shots that are already shown but not yet confirmed by the server (only online, see tryFire)
 let clock = null, viewT = 0;                       // clock = my time minus server time (ms), viewT = server time (ms) of the picture on my screen
-let slowFor = 0, autoLow = false, heartT = 0, told = {}, usedSwitch = false; // told = announcements already made in this match
+let slowFor = 0, autoLow = false, heartT = 0, told = {}; // told = announcements already made in this match
 const solo = () => S.opt.mode === 'ffa' || S.opt.mode === 'gun', myTeam = () => solo() || !S.me ? 0 : S.me.team;
 const announce = text => { if (settings.announcer) say(text); };
 const setShadows = () => world.setShadows(settings.shadows === 'on' || (settings.shadows === 'auto' && !autoLow));
@@ -60,7 +69,7 @@ const round = (v, n = 100) => Math.round(v * n) / n;
 const ease = x => x * x * (3 - 2 * x);
 const dir = new THREE.Vector3(), tmpV = new THREE.Vector3();
 const mouseLocked = () => !!document.pointerLockElement;
-const locked = () => touch.on ? inMatch() && !settingsOpen : mouseLocked(); // "I am controlling my player": touch needs no locked mouse
+const locked = () => touch.on ? inMatch() && !settingsOpen && !page : mouseLocked(); // "I am controlling my player": touch needs no locked mouse
 const setPixels = () => renderer.setPixelRatio(touch.on && !autoLow ? Math.min(devicePixelRatio || 1, 1.5) : 1); // phones have tiny pixels: draw a bit finer, unless that is too slow
 const inMatch = () => S.ph === 'playing' && !!S.me && !!S.me.ig;
 const lockMouse = () => { if (touch.on) return fullScreen(); try { const p = renderer.domElement.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch {} }; // the browser may refuse; then "Click to play" stays
@@ -68,7 +77,7 @@ const lockMouse = () => { if (touch.on) return fullScreen(); try { const p = ren
 const mapReady = () => !mapBusy && (!S.opt.map || S.opt.map === mapFile);
 async function useMap(file) { // the lobby picked another arena
   if (mapBusy || !file || file === mapFile) return; mapBusy = true;
-  try { const w = await buildWorld(scene, file); world.dispose(); world = w; map = player.map = remotes.world = fx.map = w.map; fx.clear(); setShadows(); }
+  try { const w = await buildWorld(scene, file); world.dispose(); world = w; map = player.map = remotes.world = fx.map = w.map; fx.clear(); pfx.clear(); setShadows(); }
   catch (e) { console.error('Could not load map', file, e); }
   mapFile = file; mapBusy = false;
 }
@@ -78,22 +87,26 @@ initSettingsUI(() => {
   camera.fov = settings.fov; camera.updateProjectionMatrix(); setVolume(settings.volume / 100);
   sizeTouch(); setShadows(); drawCrosshair($('cross'), settings.xh); $('fps').style.display = settings.showFps ? 'block' : 'none';
 });
-$('closeSettings').onclick = () => { settingsOpen = false; if (inMatch()) lockMouse(); refreshUI(); };
+$('closeSettings').onclick = () => { settingsOpen = false; if (inMatch() && !page) lockMouse(); refreshUI(); };
+onEditLayout(editTouch);
 $('leaveMatch').onclick = () => { // back to the lobby, still connected
-  if (!inMatch()) return; net.send({ t: 'leave' }); S.me.ig = 0; S.me.alive = alive = false; settingsOpen = false; deadBy = ''; hud.setProtection(0); stopReloadSounds(myId); refreshUI();
+  if (!inMatch()) return; net.send({ t: 'leave' }); S.me.ig = 0; S.me.alive = alive = false; settingsOpen = false; page = ''; deadBy = ''; hud.setProtection(0); stopReloadSounds(myId); refreshUI();
 };
 function quit(text) { // back to the name screen
   if (net) net.close(); net = null; clock = null; stopReloadSounds(myId); $('status').textContent = text;
-  S.me = null; S.players = []; S.ph = 'lobby'; deadBy = ''; link = ''; mine.open = 0; settingsOpen = skinsOpen = boardOpen = firing = alive = false; remotes.apply([], null, 0); hud.setProtection(0); refreshUI();
+  S.me = null; S.players = []; S.ph = 'lobby'; deadBy = ''; link = ''; mine.open = 0; settingsOpen = boardOpen = firing = alive = false; page = ''; pfx.clear(); remotes.apply([], null, 0); hud.setProtection(0); refreshUI();
 }
-$('openSkins').onclick = () => { skinsOpen = true; refreshUI(); };
-$('closeSkins').onclick = () => { skinsOpen = false; refreshUI(); };
+function openPage(p) { // '' = back to where I was (in a match: play on)
+  page = p; if (p && mouseLocked()) document.exitPointerLock(); if (!p && inMatch() && !settingsOpen) lockMouse(); refreshUI();
+}
+document.querySelectorAll('[data-page]').forEach(b => { b.onclick = () => openPage(b.dataset.page); });
+addEventListener('click', e => { if (e.target.closest && e.target.closest('.btn, .chip, .card, .gc, .pc-pow, .seg i, .tab, .sk')) sfx('ui'); });
 $('copyLink').onclick = () => { // navigator.clipboard does not exist on http pages
   const i = document.createElement('input'); i.value = link; i.style.cssText = 'position:fixed;opacity:0'; document.body.append(i); i.select(); let ok = false; try { ok = document.execCommand('copy'); } catch {} i.remove();
   $('copyLink').textContent = ok ? 'Copied' : link; setTimeout(() => { $('copyLink').textContent = 'Copy online link'; }, ok ? 1300 : 15000);
 };
 document.querySelectorAll('[data-quit]').forEach(b => { b.onclick = () => quit('You left the game'); });
-document.querySelectorAll('[data-open]').forEach(b => { b.onclick = () => { openTab(b.dataset.open === 'crosshair' ? 'crosshair' : 'gameplay'); settingsOpen = true; refreshUI(); }; });
+document.querySelectorAll('[data-open]').forEach(b => { b.onclick = () => { openTab('gameplay'); settingsOpen = true; refreshUI(); }; });
 
 // ---------- menus ----------
 function fitUI() { // the design is 1280x720: scale it to the window
@@ -112,12 +125,12 @@ function teamBox(t, stats) { // one team: header and one row per player. stats =
   if (everyone) list = t === 1 ? list.slice(0, half) : list.slice(half);
   const team = t === 1 ? 'Red' : 'Blue', box = [], th = el('div', `th ${t === 1 ? 'r' : 'bl'} f sl`, everyone ? (list.length ? `${from + 1} - ${from + list.length}` : '-') : stats ? `${team} ${S.sc[t - 1]}` : solo() ? 'Solo ' : team + ' ');
   const kd = (...v) => { const s = el('span', 'kd'); s.append(...v.map(x => el('b', '', x))); return s; };
-  th.append(stats ? kd('K', 'A', 'D', 'Hit') : el('small', '', `${list.length} player${list.length === 1 ? '' : 's'}`)); box.push(th);
+  const ended = S.ph === 'ended'; if (stats) th.append(ended ? kd('K', 'A', 'D', 'Hit') : kd('K', 'A', 'D')); box.push(th); // the hit rate is only shown at the end
   for (const p of list) {
     const r = el('div', 'p sl' + (p.id === myId ? ' me' : '')); r.append(portrait(p.sk), el('span', 'n', p.name));
-    if (stats) { if (p === mvp && p.k) { const m = el('b', 'rd f', 'MVP'); m.style.margin = '0 auto 0 14px'; r.append(m); } r.append(kd(p.k, p.a, p.d, p.ac + '%')); }
-    else if (p.bt) r.append(el('b', 'bot f', 'Bot'));
-    else { const s = el('span'); s.append(el('i', 'tag', weaponOf(p.w).name), S.ph === 'playing' && p.ig ? el('b', 'rd f', 'Playing') : p.rd ? el('b', 'rd f', 'Ready') : el('b', 'wt f', 'Waiting')); r.append(s); }
+    if (stats) { if (p === mvp && p.k) { const m = el('b', 'rd f', 'MVP'); m.style.margin = '0 auto 0 14px'; r.append(m); } r.append(ended ? kd(p.k, p.a, p.d, p.ac + '%') : kd(p.k, p.a, p.d)); }
+    else if (p.bt) r.append(el('span', 'tag', 'Bot'));
+    else if (S.ph === 'playing' && p.ig) r.append(el('b', 'rd f', 'Playing')); else if (p.rd) r.append(el('b', 'rd f', 'Ready'));
     box.push(r);
   }
   return { box, many: list.length > 5 };
@@ -129,18 +142,28 @@ function fillTeam(e, t, stats) {
 for (const id of ['endTeams', 'boardTeams']) $(id).append(el('div', 'team'), el('div', 'team'));
 const tables = id => [1, 2].forEach(t => fillTeam($(id).children[t - 1], t, true));
 
-function pickGun(id) { // choose the gun for my next spawn (lobby buttons, or keys 1-4 on the death screen)
-  if (!WEAPON_IDS.includes(id)) return;
-  myPick = id; try { localStorage.setItem('lanshots.gun', id); } catch {}
-  if (net) net.send({ t: 'loadout', w: id });
-  renderGuns();
+const pic = (src, cls = '') => { const i = el('img', cls); i.src = src; i.alt = ''; i.draggable = false; return i; };
+const svg = (id, cls = 'ic') => { const e = el('span', cls); e.innerHTML = icon(id); return e; };
+const sendLoadout = () => net && net.send({ t: 'loadout', w: myPick, s: mySide, p: myPow });
+function pick({ gun = myPick, side = mySide, pow = myPow }) { // what I get at my next spawn
+  if (!WEAPON_IDS.includes(gun)) return; myPick = gun; mySide = side; myPow = pow; try { localStorage.setItem('lanshots.gun', gun); localStorage.setItem('lanshots.loadout', JSON.stringify({ s: side, p: pow })); } catch {}
+  sendLoadout(); renderGuns();
 }
-function renderGuns() {
-  const cards = withKeys => WEAPON_IDS.map((id, i) => {
-    const w = weaponOf(id), c = el('div', 'card' + (id === myPick ? ' on' : ''), withKeys ? `${i + 1} ${w.name}` : w.name);
-    if (!withKeys) c.append(el('small', '', w.desc)); return click(c, () => pickGun(id));
-  });
-  put($('lobbyGuns'), () => cards(false), myPick); put($('deadGuns'), () => cards(true), myPick);
+const gunCard = (id, on, fn, key) => { const c = el('div', 'gc' + (on ? ' on' : '')); if (key) c.append(el('small', '', key)); c.append(pic(icons[id]), el('b', '', weaponOf(id).name)); return click(c, fn); };
+function renderGuns() { // loadout page, death screen and the button in the lobby
+  put($('loadGuns'), () => WEAPON_IDS.map(id => gunCard(id, id === myPick, () => pick({ gun: id }))), myPick);
+  put($('deadGuns'), () => WEAPON_IDS.map((id, i) => gunCard(id, id === myPick, () => pick({ gun: id }), i + 1)), myPick);
+  put($('loadSide'), () => SIDEARMS.map(id => gunCard(id, id === mySide, () => pick({ side: id }))), mySide);
+  put($('loadPows'), () => POWER_IDS.map(id => { // a click puts the power into the second place and moves the second one to the first
+    const n = myPow.indexOf(id), c = el('div', 'pc-pow' + (n >= 0 ? ' on' : '')), text = el('div'); text.append(el('b', '', POWERS[id].name), el('small', '', POWERS[id].desc)); c.append(svg(id), text, el('i', '', n < 0 ? '' : touch.on ? n + 1 : keyName(settings.keys['power' + (n + 1)])));
+    return click(c, () => { if (n < 0) pick({ pow: [myPow[1], id] }); else pick({ pow: [myPow[1], myPow[0]] }); }); // clicking a chosen one swaps the two keys
+  }), JSON.stringify([myPow, settings.keys, touch.on]));
+  put($('loadStats'), () => {
+    const w = weaponOf(myPick), rpm = w.burst ? 60 * w.burst / (w.burst * 60 / w.rpm + w.burstPause) : w.rpm, bars = [['Damage', w.dmg * w.pellets / 112], ['Fire rate', rpm / 900], ['Range', w.falloff.start / 60], ['Control', 1 - w.recoil.up / 7.5]];
+    return [el('div', 'f', w.name), el('div', 'mute', w.desc), ...bars.map(([t, v]) => { const r = el('div', 'bar1'), k = el('div', 'trk'), u = el('u'); u.style.width = Math.max(4, Math.min(100, v * 100)) + '%'; k.append(u); r.append(el('span', '', t), k); return r; })];
+  }, myPick);
+  put($('chipGun'), () => [pic(icons[myPick], 'g1'), pic(icons[mySide], 'g2'), svg(myPow[0]), svg(myPow[1]), el('span', 'go', 'Loadout')], JSON.stringify([myPick, mySide, myPow]));
+  $('deadKeys').textContent = `${keyName(settings.keys.loadout)}: powers and sidearm`;
 }
 renderGuns();
 function renderSkins() { // the skin screen: mine is marked, characters of other people cannot be picked (bots give theirs away)
@@ -151,23 +174,24 @@ function renderSkins() { // the skin screen: mine is marked, characters of other
   }), JSON.stringify([me, skins, skins.map(id => (owner(id) || {}).name)]));
 }
 function renderOptions() {
-  const open = S.ph === 'lobby'; $('optTime').parentElement.classList.toggle('locked', !open);
-  $('switchTeam').style.visibility = solo() ? 'hidden' : ''; // no teams in solo modes
-  $('mapLab').style.display = $('optMap').style.display = maps.length > 1 ? '' : 'none'; $('optMap').parentElement.classList.toggle('six', maps.length > 1); // one button that goes to the next map
-  if (maps.length > 1) { const i = Math.max(0, maps.findIndex(m => m.file === S.opt.map)); put($('optMap'), () => [click(el('i', 'on', maps[i].name), () => net && net.send({ t: 'opts', ...S.opt, map: maps[(i + 1) % maps.length].file }))], i); }
-  const plain = l => l.map(v => [v, v || '-']), B = CONFIG.bots;
-  for (const [id, key, list] of [['optMode', 'mode', Object.entries(CONFIG.modes)], ['optTime', 'time', plain(CONFIG.match.timeMinutes)], ['optScore', 'score', plain(CONFIG.match.scoreLimits)], ['optBots', 'bots', plain(B.fill)], ['optSkill', 'skill', Object.entries(B.skills).map(([k, v]) => [k, v.name])]]) {
-    put($(id), () => list.map(([v, text]) => click(el('i', S.opt[key] === v ? 'on' : '', text), () => net && net.send({ t: 'opts', ...S.opt, [key]: v }))), S.opt[key]);
+  const open = S.ph === 'lobby', o = S.opt, at = maps.find(m => m.file === o.map); $('matchRows').classList.toggle('locked', !open); $('openMatch').disabled = !open;
+  $('switchTeam').style.display = solo() ? 'none' : ''; $('mapRow').style.display = maps.length > 1 ? '' : 'none'; // no teams in solo modes
+  $('sumMap').textContent = at ? at.name : ''; const sum = [CONFIG.modes[o.mode], o.time ? `${o.time} minutes` : 'No time limit', o.mode === 'gun' ? '' : `${o.score} kills`, o.bots ? `${CONFIG.bots.skills[o.skill].name} bots` : '', o.pw ? '' : 'No powers'].filter(Boolean); put($('sumText'), () => sum.map(t => el('div', '', t)), sum.join());
+  const plain = l => l.map(v => [v, v || (l === CONFIG.bots.fill ? 'No bots' : 'No limit')]), B = CONFIG.bots;
+  for (const [id, key, list] of [['optMap', 'map', maps.map(m => [m.file, m.name])], ['optPw', 'pw', [[1, 'On'], [0, 'Off']]], ['optMode', 'mode', Object.entries(CONFIG.modes)], ['optTime', 'time', plain(CONFIG.match.timeMinutes)], ['optScore', 'score', plain(CONFIG.match.scoreLimits)], ['optBots', 'bots', plain(B.fill)], ['optSkill', 'skill', Object.entries(B.skills).map(([k, v]) => [k, v.name])]]) {
+    put($(id), () => list.map(([v, text]) => click(el('i', S.opt[key] === v ? 'on' : '', text), () => net && net.send({ t: 'opts', ...S.opt, [key]: v }))), S.opt[key] + '/' + list.length);
     const off = (key === 'score' && S.opt.mode === 'gun') || (key === 'skill' && !S.opt.bots); $(id).style.opacity = off ? 0.35 : 1; // gun game always ends after the last gun
   }
 }
-function show(id) { for (const s of ['s-join', 's-lobby', 's-skins', 's-settings', 's-dead', 's-end', 's-play']) $(s).classList.toggle('show', s === id); }
+function show(id) { for (const s of ['s-join', 's-lobby', 's-skins', 's-loadout', 's-match', 's-settings', 's-dead', 's-end', 's-play']) $(s).classList.toggle('show', s === id); }
 function refreshUI() { // decides which screen is visible
   const playing = inMatch();
   if (mouseLocked() && !playing) document.exitPointerLock();
-  showTouch(playing && alive && !settingsOpen);
-  $('hud').classList.toggle('show', playing && alive && !settingsOpen);
-  $('board').classList.toggle('show', playing && boardOpen && !settingsOpen); if (boardOpen) tables('boardTeams');
+  if ((playing && page !== 'loadout') || (S.ph !== 'lobby' && page === 'match') || !net || S.ph === 'ended') page = '';
+  if (!settingsOpen) closeEdit();
+  showTouch(playing && alive && !settingsOpen && !page);
+  $('hud').classList.toggle('show', playing && alive && !settingsOpen && !page);
+  $('board').classList.toggle('show', playing && boardOpen && !settingsOpen && !page); if (boardOpen) tables('boardTeams');
   $('closeSettings').textContent = playing ? 'Back to game' : 'Back'; $('leaveMatch').style.display = playing ? '' : 'none'; $('quitGame').style.display = net ? '' : 'none';
   if (settingsOpen) return show('s-settings');
   if (!net) return show('s-join');
@@ -176,14 +200,15 @@ function refreshUI() { // decides which screen is visible
     $('winText').textContent = !S.win ? 'Draw' : won ? 'Victory' : who ? `${who.name} wins` : 'Defeat';
     tables('endTeams'); $('endCount').textContent = `Back to the lobby in ${Math.ceil(S.er / 1000)}`; return show('s-end');
   }
-  if (playing) skinsOpen = false;
-  if (skinsOpen) { renderSkins(); return show('s-skins'); }
+  if (page === 'loadout') { renderGuns(); $('powLab').textContent = S.opt.pw ? 'Powers: pick two' : 'Powers are switched off in this match'; return show('s-loadout'); }
+  if (page === 'match') { renderOptions(); return show('s-match'); }
+  if (page === 'skins') { renderSkins(); return show('s-skins'); }
   if (!playing) { // lobby (also for people who join while a match is running)
     fillTeam($('lobbyRed'), 1, false); fillTeam($('lobbyBlue'), 2, false); renderOptions();
     const n = S.players.length, ready = S.players.filter(p => p.rd).length, running = S.ph === 'playing', empty = solo() ? n < 2 : [1, 2].some(t => !S.players.some(p => p.team === t));
-    $('roomCount').textContent = `${n} player${n === 1 ? '' : 's'}`; $('copyLink').style.display = link ? '' : 'none';
-    put($('pips'), () => S.players.map((_, i) => el('i', i < ready ? 'on' : '')), n + '/' + ready);
-    $('readyText').textContent = running ? 'A match is running.' : empty ? (solo() ? 'You need one more player or bots.' : 'Both teams need a player.') : `${ready} of ${n} ready. Starts when everyone is.`;
+    $('roomCount').textContent = ''; $('copyLink').style.display = link ? '' : 'none'; renderGuns();
+    put($('chipSkin'), () => [S.me ? portrait(S.me.sk) : el('span'), el('b', '', skinName((S.me && S.me.sk) || ''))], (S.me && S.me.sk) || '');
+    $('readyText').textContent = running ? 'A match is running' : empty ? (solo() ? 'You need one more player or bots' : 'Both teams need a player or bots') : `${ready} of ${n} ready`;
     $('readyBtn').textContent = running ? 'Join match' : S.me && S.me.rd ? 'Not ready' : "I'm ready"; $('readyBtn').disabled = !S.me;
     return show('s-lobby');
   }
@@ -214,6 +239,20 @@ function myShot() { // everything I see and hear when my gun fires
   if (curW.id === 'shotgun') setTimeout(eject, 330); else if (curW.id === 'sniper') setTimeout(eject, 620); else eject();
 }
 const shotSound = id => id === 'rifle' ? 'shot' : 'shot_' + id;
+const showGun = reloading => hud.setGun(icons[curW.id], curW.name, reloading);
+const powerSound = { dash: 'dash', heal: 'heal', smoke: 'throw', flash: 'throw', boom: 'throw', scan: 'scan', shield: 'shield' };
+function usePower(i) { // the server decides; only the dash starts at once, because I move my own player
+  const p = pows[i], t = performance.now(); if (!p || !net || !alive || !locked() || !mapReady()) return; if (t < p.ready) return sfx('dry', { gain: 0.5 });
+  player.aim(dir); net.send({ t: 'power', i, ox: round(player.pos.x), oy: round(player.pos.y + player.eye), oz: round(player.pos.z), dx: round(dir.x, 1e5), dy: round(dir.y, 1e5), dz: round(dir.z, 1e5) });
+  if (p.k === 'dash') { player.dash(POWERS.dash.speed, POWERS.dash.time); p.ready = t + POWERS.dash.cd * 1000; }
+}
+function powerUsed(m) { // somebody (maybe me) used a power
+  const r = remotes.map.get(m.id), at = m.id === myId ? player.pos : r && r.root.position; if (!at) return;
+  sfx(powerSound[m.k], m.id === myId ? {} : spatial(at.x, at.y + 1, at.z)); if (m.id === myId && m.k !== 'dash') vm.toss();
+  if (m.path) pfx.throw(m.k, m.path); else if (m.k === 'dash') fx.dust(at, 14);
+  else if (m.k === 'scan') pfx.wave(at, POWERS.scan.radius, 0xff5a6a, 1.1);
+  else if (m.k === 'heal') for (const id of m.ids || []) { const q = id === myId ? player.pos : remotes.map.get(id) && remotes.map.get(id).root.position; if (q) { pfx.wave(q, 1.6, 0x50ff90, 0.9); fx.burst(new THREE.Vector3(q.x, q.y + 0.6, q.z), new THREE.Vector3(0, 1, 0), 10, 0x50ff90, 1.8, 0.05, 0.9); } }
+}
 function actionSound(id, opts = {}) { // pump or bolt after a shot
   if (id === 'shotgun') sfx('bolt', { ...opts, delay: 0.28 }); else if (id === 'sniper') sfx('bolt', { ...opts, delay: 0.5 });
 }
@@ -221,8 +260,15 @@ function actionSound(id, opts = {}) { // pump or bolt after a shot
 // ---------- network messages ----------
 const onMsg = m => {
   if (m.t === 'link') { link = m.url; refreshUI(); }
+  else if (m.t === 'shotFired' && m.id === myId && curW.burst && (burstT = performance.now(), burstLeft = (burstLeft > 0 ? burstLeft : curW.burst) - 1, false)) {}
   else if (m.t === 'pong') { const ms = performance.now() - m.c; rtt = rtt ? rtt + (ms - rtt) * 0.3 : ms; }
-  else if (m.t === 'welcome') { myId = m.id; maps = m.maps || []; skins = m.skins || []; link = m.link || ''; rtt = late = 0; mine.open = 0; if (net) net.send({ t: 'loadout', w: myPick }); }
+  else if (m.t === 'welcome') { myId = m.id; maps = m.maps || []; skins = m.skins || []; link = m.link || ''; rtt = late = 0; mine.open = 0; sendLoadout(); }
+  else if (m.t === 'power') powerUsed(m);
+  else if (m.t === 'burst') { pfx.burst(m.k, m); sfx(m.k, spatial(m.x, m.y, m.z)); }
+  else if (m.t === 'pw') { const t = performance.now(); pows = m.ks.map((k, i) => ({ k, ready: t + m.cd[i] })); }
+  else if (m.t === 'scan') remotes.reveal(m.ids, m.ms);
+  else if (m.t === 'seen') { hud.spotted(m.ms); sfx('seen'); }
+  else if (m.t === 'blind') { hud.blind(m.ms, settings.darkFlash); sfx('ring', { gain: Math.min(1, m.ms / 2000) }); }
   else if (m.t === 'snap') {
     const me = m.players.find(p => p.id === myId) || null, was = S.ph, off = performance.now() - m.n;
     clock = clock === null || off < clock ? off : clock + (off - clock) * 0.01; // the quickest message shows the real difference between the clocks
@@ -231,6 +277,7 @@ const onMsg = m => {
     useMap(m.opt.map);
     if (m.ph !== 'playing') deadBy = '';
     remotes.apply(m.players, myId, myTeam(), m.n / 1000);
+    const clouds = pfx.zones.size; pfx.apply(m.zn); if (pfx.zones.size > clouds) { const z = m.zn.at(-1); if (z.k === 'smoke') sfx('smoke', spatial(z.x, z.y, z.z)); }
     if (was === 'lobby' && m.ph === 'playing') told = {};
     if (was === 'playing' && m.ph === 'ended' && me) { const won = m.win === (solo() ? myId : me.team); sfx(!m.win || won ? 'win' : 'lose'); announce(!m.win ? 'Draw' : won ? 'Victory' : 'Defeat'); }
     alive = !!me && me.alive && m.ph === 'playing';
@@ -248,22 +295,22 @@ const onMsg = m => {
   }
   else if (m.t === 'respawn') {
     const first = !inMatch(); S.ph = 'playing'; if (S.me) { S.me.ig = 1; S.me.alive = true; } // this message arrives just before the next snapshot
-    curW = weaponOf(m.w); player.setWeapon(curW); vm.setWeapon(curW.id); hud.setGunName(curW.name); player.spawn(m);
+    curW = weaponOf(m.w); player.setWeapon(curW); vm.setWeapon(curW.id); showGun(false); hud.unblind(); player.spawn(m); if (first) page = ''; burstLeft = 0;
     needDraw = true; adsHeld = adsToggle = false; deadBy = ''; protUntil = performance.now() + m.prot * 1000; sfx('spawn');
     if (first) { sfx('start'); announce(S.opt.mode === 'gun' ? 'Gun game' : solo() ? 'Everyone for themselves' : 'Fight'); }
     if (first && !locked()) { settingsOpen = false; lockMouse(); } // works if you clicked "ready" just now, otherwise "Click to play" appears
   }
   else if (m.t === 'weapon') { // the server put another gun into my hands
-    curW = weaponOf(m.w); player.setWeapon(curW); vm.setWeapon(curW.id); vm.draw(CONFIG.switchTime); hud.setGunName(curW.name); adsToggle = false; W.st = 'idle'; stopReloadSounds(myId); mine.open = 0; mine.next = performance.now() + CONFIG.switchTime * 1000 + 30;
-    if (S.opt.mode === 'gun') { sfx('levelup'); hud.medal(`Next gun: ${curW.name}`); } else { sfx('switch'); usedSwitch = true; }
+    curW = weaponOf(m.w); player.setWeapon(curW); vm.setWeapon(curW.id); vm.draw(CONFIG.switchTime); showGun(false); burstLeft = 0; adsToggle = false; W.st = 'idle'; stopReloadSounds(myId); mine.open = 0; mine.next = performance.now() + CONFIG.switchTime * 1000 + 30;
+    if (S.opt.mode === 'gun') { sfx('levelup'); hud.medal(`Next gun: ${curW.name}`); } else sfx('switch');
   }
   else if (m.t === 'ammoUpdate') { W.mag = m.mag; W.res = m.res; hud.setAmmo(m.mag, m.res, curW.mag); }
   else if (m.t === 'weaponState') {
     if (m.st === 'dead') stopReloadSounds(m.id); else if (m.st === 'idle') reloadDone(m.id);
     if (m.id === myId) {
       W.st = m.st;
-      if (m.st === 'reloading') { adsToggle = false; vm.startReload(m.dur); hud.setGunName('Reloading'); reloadSounds(myId, m.dur); if (curW.semi) firing = false; }
-      else { vm.gun && vm.stopReload(); hud.setGunName(curW.name); if (m.st === 'idle' && needDraw) { vm.draw(); needDraw = false; } }
+      if (m.st === 'reloading') { adsToggle = false; vm.startReload(m.dur); showGun(true); burstLeft = 0; reloadSounds(myId, m.dur); if (curW.semi) firing = false; }
+      else { vm.gun && vm.stopReload(); showGun(false); if (m.st === 'idle' && needDraw) { vm.draw(); needDraw = false; } }
     } else {
       remotes.weaponState(m);
       const r = remotes.map.get(m.id); if (r && m.st === 'reloading') reloadSounds(m.id, m.dur, spatial(r.root.position.x, 1.2, r.root.position.z));
@@ -291,9 +338,9 @@ const onMsg = m => {
     } else if (m.aid === myId) { hud.medal('Assist'); sfx('assist'); }
   }
   else if (m.t === 'died') {
-    player.die(); alive = false; sfx('death'); firing = false; adsHeld = adsToggle = false;
-    deadBy = m.by; $('deadBy').textContent = m.by; $('deadInfo').textContent = `${m.head ? 'Headshot' : 'Hit'} with the ${weaponOf(m.w).name}, ${m.hp} HP left`;
-    $('deadPick').textContent = S.opt.mode === 'gun' ? 'Two kills give you the next gun' : 'Pick your gun for the next life'; $('deadGuns').style.display = S.opt.mode === 'gun' ? 'none' : ''; deadUntil = performance.now() + m.respawnMs; refreshUI();
+    player.die(); alive = false; sfx('death'); hud.unblind(); firing = false; adsHeld = adsToggle = false;
+    deadBy = m.by; $('deadBy').textContent = m.by; $('deadInfo').textContent = `${m.head ? 'Headshot' : 'Hit'} with the ${nameOfKill(m.w)}, ${m.hp} HP left`;
+    $('deadGuns').style.display = S.opt.mode === 'gun' ? 'none' : ''; deadUntil = performance.now() + m.respawnMs; refreshUI();
   }
   else if (m.t === 'full' || m.t === 'closed') {
     quit(m.t === 'full' ? 'Server full (10 players max)' : 'Disconnected from the server');
@@ -315,66 +362,75 @@ $('readyBtn').onclick = () => net && S.me && net.send({ t: 'ready', r: S.me.rd ?
 $('playBtn').onclick = lockMouse;
 function spawnNow() { if (net && deadBy && !settingsOpen && performance.now() >= deadUntil) { net.send({ t: 'spawn' }); if (!locked()) lockMouse(); } }
 $('spawnBtn').onclick = spawnNow;
-initTouch({ player, fire: on => { firing = on; }, aim: () => { adsToggle = !adsToggle; }, reload: () => net && net.send({ t: 'reload' }), swap: () => net && net.send({ t: 'switch' }),
+initTouch({ player, fire: on => { firing = on; }, aim: () => { adsToggle = !adsToggle; }, reload: () => net && net.send({ t: 'reload' }), swap: () => net && net.send({ t: 'switch' }), power: usePower,
   board: () => { boardOpen = !boardOpen; refreshUI(); }, menu: () => { boardOpen = false; settingsOpen = true; refreshUI(); },
   changed: () => { firing = adsHeld = adsToggle = false; setPixels(); fitUI(); refreshSettingsUI(); refreshUI(); } });
 setPixels();
 
 // ---------- input ----------
 document.addEventListener('pointerlockchange', () => {
-  if (!locked()) { firing = false; adsHeld = adsToggle = false; if (inMatch()) settingsOpen = true; } // Esc in a match opens the settings
+  if (!locked()) { firing = false; adsHeld = adsToggle = false; player.keys = {}; if (inMatch() && !page) settingsOpen = true; } // Esc in a match opens the settings
   else settingsOpen = false;
   refreshUI();
 });
 for (const n of ['pointerdown', 'pointerup']) addEventListener(n, () => initAudio()); // phones allow sound only after the finger is lifted
 addEventListener('gesturestart', e => e.preventDefault()); // iPhone: no zooming with two fingers
 addEventListener('contextmenu', e => e.preventDefault()); // right mouse = aim, not a browser menu
-addEventListener('mousedown', e => {
-  if (!mouseLocked()) return;
-  if (e.button === 0) firing = true;
-  else if (e.button === 2) { if (settings.toggleAds) adsToggle = !adsToggle; else adsHeld = true; }
-});
-addEventListener('mouseup', e => {
-  if (!mouseLocked()) return;
-  if (e.button === 0) firing = false;
-  else if (e.button === 2 && !settings.toggleAds) adsHeld = false;
-});
+const MOVE = ['forward', 'back', 'left', 'right', 'jump', 'slide'];
+function press(a) { // an action (keys.js) starts, by key or by mouse button, while I control my player
+  if (MOVE.includes(a)) player.keys[a] = true;
+  else if (a === 'fire') { firing = true; if (curW.burst && burstLeft <= 0) burstLeft = curW.burst; }
+  else if (a === 'aim') { if (settings.toggleAds) adsToggle = !adsToggle; else adsHeld = true; }
+  else if (alive && a === 'reload') net.send({ t: 'reload' });
+  else if (alive && a === 'swap') net.send({ t: 'switch' });
+  else if (a === 'power1' || a === 'power2') usePower(a === 'power1' ? 0 : 1);
+}
+function letGo(a) {
+  if (MOVE.includes(a)) player.keys[a] = false; else if (a === 'fire') firing = false; else if (a === 'aim' && !settings.toggleAds) adsHeld = false;
+}
+const dead = () => inMatch() && S.me && !S.me.alive && deadBy;
+function anywhere(a) { // actions that also work while the mouse is free or I am dead. Returns true if it did something
+  if (!net || !inMatch() || settingsOpen) return false;
+  if (a === 'loadout') { openPage(page ? '' : 'loadout'); return true; }
+  if (page) return false;
+  if (a === 'board') { if (!boardOpen) { boardOpen = true; refreshUI(); } return true; }
+  if (a === 'jump' && dead()) { spawnNow(); return true; }
+  return false;
+}
+addEventListener('mousedown', e => { if (!mouseLocked()) return; const a = actionOf(settings.keys, 'Mouse' + e.button); if (!anywhere(a)) press(a); });
+addEventListener('mouseup', e => { const a = actionOf(settings.keys, 'Mouse' + e.button); letGo(a); if (a === 'board' && boardOpen) { boardOpen = false; refreshUI(); } });
 addEventListener('keydown', e => {
   if (e.target.matches && e.target.matches('#name, #xhCode') && e.code !== 'Escape') return; // typing
   if (e.code === 'Backquote') { e.preventDefault(); if (!e.repeat) { setSetting('showFps', !settings.showFps); refreshSettingsUI(); } return; } // ` = FPS counter on / off
-  if (e.code === 'Tab' && inMatch() && !settingsOpen) { e.preventDefault(); if (!boardOpen) { boardOpen = true; refreshUI(); } }
-  if ((e.code === 'Space' || e.code === 'ShiftLeft') && locked()) e.preventDefault();
-  if (e.repeat) return;
-  if (e.code === 'Escape' && skinsOpen) { skinsOpen = false; return refreshUI(); }
+  const a = actionOf(settings.keys, e.code); if (a && inMatch() && !settingsOpen && !page) e.preventDefault(); if (e.repeat) return;
+  if (e.code === 'Escape' && page) return openPage('');
   if (e.code === 'Escape' && !locked() && (net || settingsOpen)) { settingsOpen = !settingsOpen; return refreshUI(); }
-  if (!net || !inMatch()) return;
-  if (S.me && !S.me.alive && deadBy) { // death screen: 1-4 = gun for the next life, Space = spawn
-    if (/^Digit[1-9]$/.test(e.code)) pickGun(WEAPON_IDS[Number(e.code.slice(5)) - 1]);
-    else if (e.code === 'Space' && !settingsOpen) { e.preventDefault(); spawnNow(); }
-  } else if (e.code === 'KeyR' && locked() && alive) net.send({ t: 'reload' });
-  else if (e.code === 'KeyQ' && locked() && alive) net.send({ t: 'switch' });
+  if (dead() && !settingsOpen && /^Digit[1-9]$/.test(e.code)) return pick({ gun: WEAPON_IDS[Number(e.code.slice(5)) - 1] }); // death screen: gun for the next life
+  if (a && !anywhere(a) && net && mouseLocked()) press(a);
 });
-let wheelT = 0; addEventListener('wheel', e => { if (locked() && alive && inMatch() && Math.abs(e.deltaY) > 10 && performance.now() - wheelT > 300) { wheelT = performance.now(); net.send({ t: 'switch' }); } }, { passive: true });
-addEventListener('keyup', e => { if (e.code === 'Tab' && boardOpen) { boardOpen = false; refreshUI(); } });
+let wheelT = 0; addEventListener('wheel', e => { if (settings.wheel && locked() && alive && inMatch() && Math.abs(e.deltaY) > 10 && performance.now() - wheelT > 300) { wheelT = performance.now(); net.send({ t: 'switch' }); } }, { passive: true });
+addEventListener('keyup', e => { const a = actionOf(settings.keys, e.code); letGo(a); if (a === 'board' && boardOpen) { boardOpen = false; refreshUI(); } });
 addEventListener('blur', () => { firing = false; adsHeld = false; boardOpen = false; });
 addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight); fitUI(); drawCrosshair($('cross'), settings.xh);
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); vm.resize(innerWidth / innerHeight);
 });
 
+let burstT = 0; // time of the last shot of a burst: a short click still fires all three
 function tryFire(t) { // the server decides everything (ammo, cooldown, reload); we just ask every frame while the trigger is held
-  if (!firing || !net || !locked() || !alive || !mapReady() || W.st === 'reloading' || t - lastFireSend < 12) return;
+  if (!firing && burstLeft > 0 && t - burstT > 400) burstLeft = 0;
+  if ((!firing && burstLeft <= 0) || !net || !locked() || !alive || !mapReady() || W.st === 'reloading' || t - lastFireSend < 12) return;
   lastFireSend = t; player.aim(dir);
   net.send({ t: 'fire', ads: player.adsAmt > 0.7 ? 1 : 0, ox: round(player.pos.x), oy: round(player.pos.y + player.eye), oz: round(player.pos.z),
     dx: round(dir.x, 1e5), dy: round(dir.y, 1e5), dz: round(dir.z, 1e5), rt: Math.round(viewT) }); // rt = the moment I see on my screen, for lag compensation
   // Online the answer of the server takes a moment. So that the gun does not feel slow, my own shot is shown at once; the server still decides what it hits.
   if (mine.open && t - mine.at > 600 + rtt) mine.open = 0; // the server did not accept it
-  if (rtt > 35 && t >= mine.next && W.mag - mine.open > 0) { const gap = 60000 / curW.rpm; mine.next = t - mine.next < gap ? mine.next + gap : t + gap; mine.open++; mine.at = t; myShot(); }
+  if (rtt > 35 && t >= mine.next && W.mag - mine.open > 0) { let gap = 60000 / curW.rpm; mine.n = t - mine.next < gap ? (mine.n || 0) + 1 : 1; if (curW.burst && mine.n >= curW.burst) { mine.n = 0; gap += curW.burstPause * 1000; } mine.next = t - mine.next < gap ? mine.next + gap : t + gap; mine.open++; mine.at = t; myShot(); }
 }
 
 // ---------- main loop ----------
 refreshUI();
-let last = performance.now();
+let last = performance.now(), fogWas = 0;
 (function loop(t) {
   requestAnimationFrame(loop);
   const dt = Math.max(0, Math.min((t - last) / 1000, 0.05)); last = t;
@@ -383,7 +439,7 @@ let last = performance.now();
   const zoom = 1 + (curW.ads.fovMult - 1) * ease(player.adsAmt);
   if (live) { // also with the settings open: you stop, but you still fall and finish a slide
     if (!active) player.keys = {}; player.update(dt);
-    const foes = []; if (active) for (const r of remotes.map.values()) if (r.alive && (!r.team || r.team !== S.me.team) && !r.protect) foes.push({ x: r.root.position.x, y: r.root.position.y, z: r.root.position.z, sl: r.sl });
+    const foes = []; if (active) for (const r of remotes.map.values()) if (r.alive && (!r.team || r.team !== S.me.team) && !r.protect && ![...pfx.zones.values()].some(z => z.k === 'smoke' && smokeBlocks(z, camera.position, { x: r.root.position.x, y: r.root.position.y + 1.2, z: r.root.position.z }))) foes.push({ x: r.root.position.x, y: r.root.position.y, z: r.root.position.z, sl: r.sl });
     if (active) aimAssist(player, foes, map, (touch.on ? settings.touchAssist : settings.aimAssist) / 100, zoom, firing || player.mouseT < 0.15 || (player.adsAmt > 0.5 && player.moving), dt);
     if (player.sliding && !wasSliding) { sfx('slide'); fx.dust(player.pos); }
     if (player.padded) sfx('pad');
@@ -394,14 +450,14 @@ let last = performance.now();
   wasSliding = player.sliding;
   player.applyCamera(dt);
   // camera FOV: zoom while aiming, small widening kick while sliding
-  fovKick += ((player.sliding ? 6 : 0) - fovKick) * Math.min(1, dt * 8);
+  fovKick += ((player.dashT > 0 ? 12 : player.sliding ? 6 : 0) - fovKick) * Math.min(1, dt * (player.dashT > 0 ? 18 : 8));
   const fov = settings.fov * zoom + fovKick;
   if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
   const isAds = player.adsAmt > 0.5; if (isAds !== wasAds) { wasAds = isAds; if (alive) sfx('ads', { gain: 0.6 }); }
   if (clock !== null) viewT = t - clock - viewDelay;
   if (net && t - pingT > 2000) { pingT = t; net.send({ t: 'ping', c: Math.round(performance.now()) }); }
-  if (skinsOpen && !settingsOpen) showPreview($('skinView'), S.me && S.me.sk, dt);
-  remotes.update(dt, viewT / 1000); fx.update(dt); world.follow(camera.position);
+  if (page === 'skins' && !settingsOpen) showPreview($('skinView'), S.me && S.me.sk, dt);
+  remotes.update(dt, viewT / 1000); fx.update(dt); pfx.update(dt); const fog = alive ? pfx.inside(camera.position) : 0; if (fog !== fogWas) { fogWas = fog; $('smoked').style.opacity = fog; } world.follow(camera.position);
   if (net) tryFire(t);
   sendTimer += dt;
   if (net && sendTimer > 0.05) { // report our position 20x per second
@@ -412,11 +468,13 @@ let last = performance.now();
   vm.visible = alive && S.ph === 'playing';
   if (vm.visible) {
     hud.setProtection(S.me && S.me.sp ? Math.max(0.1, (protUntil - t) / 1000) : 0);
-    hud.setSlide(player.slideReady, player.sliding ? 1 - player.slideT / SL.time : 1 - player.slideCd / SL.cooldown, player.sliding ? SL.cooldown : player.slideCd);
-    if (touch.on) updateTouch(player.adsWant, S.opt.mode === 'gun' ? '' : curW.id === SECONDARY ? weaponOf(myPick).name : weaponOf(SECONDARY).name);
-    const hint = !mapReady() ? 'Loading the map' : touch.on ? '' : !usedSwitch && t % 12000 < 4000 && S.opt.mode !== 'gun' ? 'Q for the pistol' : 'Shift to slide'; if ($('hint').textContent !== hint) $('hint').textContent = hint;
+    hud.setSlide(player.slideReady, player.sliding ? 1 - player.slideT / SL.time : 1 - player.slideCd / SL.cooldown);
+    pows.forEach((p, i) => { p.key = touch.on ? '' : keyName(settings.keys['power' + (i + 1)]); if (p.ready > 0 && t >= p.ready) { p.ready = 0; if (p.said) sfx('ready'); p.said = false; } else if (p.ready > t) p.said = true; });
+    hud.setPowers(touch.on ? powerButtons : powBoxes, pows, t);
+    if (touch.on) updateTouch(player.adsWant, S.opt.mode === 'gun' ? '' : curW.secondary ? 'Main' : 'Sidearm');
+    const hint = mapReady() ? '' : 'Loading the map'; if ($('hint').textContent !== hint) $('hint').textContent = hint;
     vm.update(dt, { yaw: player.yaw, pitch: player.pitch, vy: player.vy, moving: player.moving, speed: player.speed, grounded: player.onGround, sliding: player.sliding, ads: player.adsAmt, scope: curW.scope });
-  } else if (deadBy) { const w = Math.ceil((deadUntil - t) / 1000), text = w > 0 ? 'Back in ' + w : touch.on ? '' : 'Press space to spawn'; $('spawnBtn').disabled = w > 0; if ($('deadTimer').textContent !== text) $('deadTimer').textContent = text; }
+  } else if (deadBy) { const w = Math.ceil((deadUntil - t) / 1000), text = w > 0 ? 'Back in ' + w : touch.on ? '' : `Press ${keyName(settings.keys.jump)} to spawn`; $('spawnBtn').disabled = w > 0; if ($('deadTimer').textContent !== text) $('deadTimer').textContent = text; }
   const scoped = vm.visible && vm.scoped && !settingsOpen;
   $('scope').style.display = scoped ? 'block' : 'none';
   $('cross').style.display = active && player.adsAmt < 0.2 ? 'block' : 'none'; // the sights replace the crosshair when aiming

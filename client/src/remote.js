@@ -21,6 +21,7 @@ function nameTag(name, team) {
   s.scale.set(1.6, 0.4, 1); s.position.y = 2.05;
   return s;
 }
+const body = new THREE.CapsuleGeometry(0.33, 1.05, 4, 10).translate(0, 0.86, 0), GLOW = new THREE.MeshBasicMaterial({ color: 0xff3b4e, transparent: true, opacity: 0.5, depthTest: false, depthWrite: false }); // an enemy found by "Scan"
 const lerpA = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
 
 export class Remotes {
@@ -50,6 +51,7 @@ export class Remotes {
   }
   remove(id) { const r = this.map.get(id); if (r) { r.gone = true; this.dropTag(r); this.scene.remove(r.root); this.map.delete(id); } }
   dropTag(r) { r.root.remove(r.tag); r.tag.material.map.dispose(); r.tag.material.dispose(); }
+  reveal(ids, ms) { for (const id of ids) { const r = this.map.get(id); if (!r) continue; if (!r.glow) { r.glow = new THREE.Mesh(body, GLOW); r.glow.renderOrder = 998; r.root.add(r.glow); } r.glowT = ms / 1000; } }
   weaponState(m) { const r = this.map.get(m.id); if (r) m.st === 'reloading' ? r.gun.startReload(m.dur || 1) : r.gun.stopReload(); }
   killed(id, dx, dz) { const r = this.map.get(id); if (r) r.fall = { x: dx, z: dz }; } // direction of the deadly shot
   fired(id) { const r = this.map.get(id); if (r) { r.gun.fire(1.4); r.kick = 1; } }
@@ -89,6 +91,7 @@ export class Remotes {
       if (dt > 0) { r.vel.lerp(r.last.sub(r.root.position).multiplyScalar(-1 / dt), k); r.last.copy(r.root.position); }
       if (!r.alive && r.deadT >= 0) { if (r.deadT < 0.55 && r.deadT + dt >= 0.55) this.onFall(r); r.deadT += dt; }
       const sp = Math.hypot(r.vel.x, r.vel.z); if (r.alive && r.ground && r.sl !== 1 && sp > 1) { r.step += sp * dt; if (r.step > (r.sl === 2 ? 1.5 : 2.2)) { r.step = 0; this.onStep(r, r.sl === 2); } }
+      if (r.glow) { r.glowT -= dt; r.glow.visible = r.alive && r.glowT > 0; r.glow.scale.y = 1 - 0.3 * r.crouch - 0.4 * r.slide; }
       r.root.visible = !!r.rig && (r.alive || r.deadT < 2.6); r.tag.visible = r.alive;
       r.tag.position.y = 2.05 - 0.5 * r.crouch - 0.65 * r.slide;
       if (r.root.visible) this.pose(r, dt);

@@ -20,6 +20,18 @@ const GUNS = {
   // pistol: held with both hands around the grip; its magazine is not part of the model, so a simple one is made here (magBox = centre and size)
   pistol: { file: 'pistol', scale: 0.052, yaw: 0, grip: [0, -1.15, 1.3], fore: [0.1, -2.1, 1.45], muzzle: [0, 0.3, -2.1], sight: [0, 0.68, 1.6], eyeDist: 0.36, action: 'auto', twoHand: true, hold: [-0.12, 0.03, -0.4],
     parts: { bolt: [0.03, 0.7, -1.95, 1.85] }, travel: 0.045, magBox: [[0, -1.2, 1.42], [0.2, 1.7, 0.6]] },
+  ak: { file: 'ak', scale: 0.162, yaw: Math.PI / 2, grip: [0, 0.05, 0.05], fore: [0, 0.47, -1.85], muzzle: [0, 0.56, -3.82], sight: [0, 0.93, 0.1], eyeDist: 0.2, action: 'auto',
+    parts: { mag: [-0.8, 0.45, -1.7, -0.6] }, travel: 0 },
+  burst: { file: 'burst', scale: 0.145, yaw: Math.PI / 2, grip: [0, 0.05, 0.02], fore: [0, 0.42, -2.0], muzzle: [0, 0.8, -2.72], sight: [0, 1.22, 0.3], eyeDist: 0.2, action: 'auto',
+    parts: { mag: [-0.4, 0.36, 0.7, 1.3] }, travel: 0 },
+  heavy: { file: 'heavy', scale: 0.165, yaw: Math.PI / 2, grip: [0, -0.02, 0.02], fore: [0, 0.4, -1.5], muzzle: [0, 0.58, -2.25], sight: [0, 1.04, 0.1], eyeDist: 0.22, action: 'auto',
+    parts: { mag: [-1.0, 0.3, -1.1, -0.6] }, travel: 0 },
+  sawed: { file: 'sawed', scale: 0.155, yaw: Math.PI / 2, grip: [0, 0.03, -0.05], fore: [0, 0.18, -2.1], muzzle: [0, 0.42, -3.29], sight: [0, 0.64, -0.6], eyeDist: 0.34, action: 'break', shells: 2,
+    parts: { barrel: [0.05, 0.6, -3.4, -0.75] }, travel: 0, port: [0, 0.5, -0.95], hinge: [0, 0.2, -1.0] },
+  dmr: { file: 'dmr', scale: 0.165, yaw: Math.PI / 2, grip: [0, 0.02, 0.85], fore: [0, 0.18, -1.0], muzzle: [0, 0.58, -3.98], sight: [0, 0.8, 0.9], eyeDist: 0.12, action: 'auto',
+    parts: { bolt: [0.3, 0.7, 0.42, 0.68], hidden: [-1, 0.42, -1.8, -1.5] }, travel: 0.05, magBox: [[0, 0.05, -0.35], [0.16, 0.6, 0.5]] },
+  revolver: { file: 'revolver', scale: 0.145, yaw: Math.PI / 2, grip: [0, 0.02, -0.02], fore: [0.035, -0.31, 0.03], muzzle: [0, 0.45, -1.74], sight: [0, 0.66, -0.1], eyeDist: 0.36, action: 'drum', twoHand: true, hold: [-0.12, 0.03, -0.4],
+    parts: { drum: [0.1, 0.56, -0.8, -0.35] }, travel: 0, drum: [0, 0.35, -0.57] },
 };
 const models = {};
 export const loadGuns = () => Promise.all(Object.entries(GUNS).map(async ([id, def]) => { models[id] = split((await loadGLB(new URL(`../assets/guns/${def.file}.glb`, import.meta.url).href)).scene, def); }));
@@ -53,6 +65,7 @@ function split(scene, def) {
     const lists = {};
     for (let t = 0; t < p.idx.length / 3; t++) (lists[partOf(find(p.base + t))] ||= []).push(p.idx[t * 3], p.idx[t * 3 + 1], p.idx[t * 3 + 2]);
     for (const [name, list] of Object.entries(lists)) {
+      if (name === 'hidden') continue; // pieces of the model we do not want (the legs under the marksman rifle)
       const g = p.g.clone(); g.setIndex(list); g.translate(-def.grip[0], -def.grip[1], -def.grip[2]); g.scale(def.scale, def.scale, def.scale);
       out.push({ name, g, mat: p.mat });
     }
@@ -87,6 +100,8 @@ export class Gun {
       this.shell.visible = false; this.group.add(this.shell);
     }
     if (def.knob) this.knob = m(def.knob);
+    if (def.hinge) this.hinge = m(def.hinge);
+    if (def.drum) { this.drumAt = m(def.drum); this.drumTurn = 0; }
     // muzzle flash: two crossed glowing squares
     const fm = new THREE.MeshBasicMaterial({ map: flashTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     this.flash = new THREE.Group();
@@ -99,7 +114,7 @@ export class Gun {
     this.leftOnMag = 0;                    // 0 = under the barrel, 1 = holding the magazine / a shell (turns the hand)
     this.rightOnBolt = 0;
   }
-  fire(flashScale = 1) { this.shotT = 0; this.flashT = 0.05; this.flash.rotation.z = Math.random() * 6.28; this.flash.scale.setScalar((0.8 + Math.random() * 0.5) * flashScale); }
+  fire(flashScale = 1) { this.shotT = 0; if (this.drumAt) this.drumTurn += Math.PI / 3; this.flashT = 0.05; this.flash.rotation.z = Math.random() * 6.28; this.flash.scale.setScalar((0.8 + Math.random() * 0.5) * flashScale); }
   startReload(dur) { this.reload = { t: 0, dur }; this.shotT = 99; }
   stopReload() { this.reload = null; }
 
@@ -120,13 +135,16 @@ export class Gun {
     if (this.reload) {
       const R = this.reload; R.t += dt; const p = clamp01(R.t / R.dur);
       tilt = ramp(p, 0, 0.12) * (1 - ramp(p, 0.9, 1));
-      if (d.action === 'pump') { // four shells, then one pump
-        const n = 4, a = 0.1, b = 0.8, q = clamp01((p - a) / (b - a)) * n, k = q % 1, on = ramp(p, 0.02, a) * (1 - ramp(p, b, b + 0.05));
+      if (d.action === 'drum') { // the cylinder swings out to the left, new rounds go in, it snaps back
+        const out = ramp(p, 0.12, 0.26) * (1 - ramp(p, 0.8, 0.9)), on = ramp(p, 0.03, 0.14) * (1 - ramp(p, 0.88, 0.98));
+        this.swing = out; this.left.lerp(tmp.copy(this.drumAt).add(tmp2.set(-0.05 * out - 0.02, -0.035 - 0.05 * pulse(p, 0.3, 0.55), 0.03 + 0.05 * pulse(p, 0.3, 0.55))), on); this.leftOnMag = on;
+      } else if (d.action === 'pump' || d.action === 'break') { // shells one after the other, then the pump (or the barrels snap shut)
+        const n = d.shells || 4, a = 0.1, b = 0.8, q = clamp01((p - a) / (b - a)) * n, k = q % 1, on = ramp(p, 0.02, a) * (1 - ramp(p, b, b + 0.05));
         const down = p > a && p < b ? 1 - ramp(k, 0.1, 0.6) : 1, push = p > a && p < b ? ramp(k, 0.6, 0.85) : 0;
         this.left.lerp(tmp.copy(this.port).add(tmp2.set(-0.03 * down, -0.02 - 0.2 * down, 0.05 * down - 0.03 * push)), on); this.leftOnMag = on;
         this.shell.visible = p > a && p < b && k < 0.85;
         this.shell.position.copy(this.port).add(tmp2.set(-0.03 * down, 0.005 - 0.2 * down + 0.012 * push, 0.05 * down - 0.05 * push));
-        back = pulse(p, 0.86, 0.97);
+        back = pulse(p, 0.86, 0.97); this.open = ramp(p, 0.03, 0.1) * (1 - ramp(p, 0.84, 0.92));
       } else { // magazine out, new magazine in, then work the bolt
         const out = ramp(p, 0.16, 0.36) * (1 - ramp(p, 0.46, 0.66)), onMag = ramp(p, 0.03, 0.14) * (1 - ramp(p, 0.7, 0.8));
         P.mag.position.set(-0.05 * out, -0.3 * out, 0.06 * out); P.mag.rotation.x = 0;
@@ -135,7 +153,9 @@ export class Gun {
         else back = pulse(p, 0.8, 0.9);
       }
       if (p >= 1) this.reload = null;
-    }
+    } else this.open = this.swing = 0;
+    if (P.barrel) { const r = P.barrel, h = this.hinge; r.rotation.x = -0.55 * (this.open || 0); r.position.copy(h).sub(tmp.copy(h).applyEuler(r.rotation)); } // tips down around the hinge
+    if (P.drum) { const r = P.drum, c = this.drumAt; r.rotation.z = this.drumTurn; r.position.copy(c).sub(tmp.copy(c).applyEuler(r.rotation)); r.position.x -= 0.03 * (this.swing || 0); }
     if (P.bolt) P.bolt.position.z = back * travel;
     if (P.pump) { P.pump.position.z = back * travel; if (!this.leftOnMag) this.left.z += back * travel; }
     if (this.knob && this.rightOnBolt > 0) this.right.lerp(tmp.copy(this.knob).add(tmp2.set(0, 0, back * travel)), this.rightOnBolt);

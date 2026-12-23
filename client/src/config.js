@@ -37,7 +37,21 @@ export const CONFIG = {
   switchTime: 0.35,        // seconds before you can shoot after changing gun
   // Game modes: tdm = team deathmatch, ffa = everyone against everyone, gun = gun game (like ffa; every 2 kills you get the next gun)
   modes: { tdm: 'Teams', ffa: 'Solo', gun: 'Guns' },
-  gunGame: { order: ['smg', 'rifle', 'shotgun', 'sniper', 'pistol'], killsEach: 2 },
+  gunGame: { order: ['smg', 'ak', 'shotgun', 'burst', 'sniper', 'revolver', 'pistol'], killsEach: 2 },
+  // Powers: everybody picks two (keys E and F, can be changed in the settings). cd = seconds until it can be used again (keeps counting while you are dead).
+  // throw = how hard it is thrown (m/s) and after how many seconds it goes off
+  powers: {
+    pick: 2, default: ['dash', 'smoke'],
+    list: {
+      dash: { name: 'Dash', desc: 'Quick burst the way you move', cd: 8, speed: 23, time: 0.18 },
+      heal: { name: 'Heal', desc: 'You and friends nearby get 50 health', cd: 25, hp: 50, time: 2, radius: 6 },
+      smoke: { name: 'Smoke', desc: 'A cloud nobody can see through', cd: 22, radius: 3.5, life: 11, throw: { speed: 17, fuse: 0.9 } },
+      flash: { name: 'Flash', desc: 'Blinds enemies who look at it', cd: 22, blind: 2.2, radius: 28, throw: { speed: 20, fuse: 0.65 } },
+      scan: { name: 'Scan', desc: 'Shows enemies through walls', cd: 28, radius: 32, time: 3 },
+      shield: { name: 'Shield', desc: 'A wall that stops bullets', cd: 24, width: 4.2, height: 2.3, dist: 2.2, life: 8, hp: 300 },
+      boom: { name: 'Grenade', desc: 'Big damage around it', cd: 18, dmg: 95, min: 25, radius: 5.5, throw: { speed: 17, fuse: 1.3 } },
+    },
+  },
   // Bots: the lobby option fills every team up to this many players. react = seconds before they shoot, error = aim error (degrees),
   // turn = degrees per second, burst = seconds they hold the trigger
   bots: { fill: [0, 1, 3, 5], default: 0, defaultSkill: 'normal', names: ['Bolt', 'Pixel', 'Turbo', 'Echo', 'Nova', 'Rusty', 'Zigzag', 'Comet', 'Bingo', 'Tango'],
@@ -66,6 +80,46 @@ export const CONFIG = {
       recoil: { up: 0.1, side: 0.05, max: 0.7, recover: 9 },
       ads: { time: 0.12, fovMult: 0.8, spreadMult: 0.5, speedMult: 0.8, recoilMult: 0.7 },
     },
+    ak: { // hits harder than the rifle, but kicks a lot more
+      id: 'ak', name: 'AK', desc: 'Hits hard, kicks', rpm: 540, dmg: 28, headMult: 2.0, pellets: 1,
+      mag: 30, reserve: Infinity, reload: 2.4,
+      spread: { stand: 0.65, move: 2.0, air: 3.5, slide: 2.4, crouch: 0.45 }, heatPerShot: 0.16,
+      falloff: { start: 30, end: 70, min: 0.7 },
+      recoil: { up: 0.85, side: 0.32, max: 5, recover: 6.5 },
+      ads: { time: 0.18, fovMult: 0.7, spreadMult: 0.35, speedMult: 0.62, recoilMult: 0.7 },
+    },
+    burst: { // three shots per press; burstPause = seconds between two bursts
+      id: 'burst', name: 'Burst', desc: 'Three at once', rpm: 900, burst: 3, burstPause: 0.3, dmg: 29, headMult: 1.9, pellets: 1,
+      mag: 30, reserve: Infinity, reload: 2.3,
+      spread: { stand: 0.45, move: 1.4, air: 3.0, slide: 1.9, crouch: 0.3 }, heatPerShot: 0.1,
+      falloff: { start: 35, end: 80, min: 0.7 },
+      recoil: { up: 0.55, side: 0.15, max: 3.5, recover: 8 },
+      ads: { time: 0.17, fovMult: 0.6, spreadMult: 0.3, speedMult: 0.65, recoilMult: 0.7 },
+    },
+    heavy: {
+      id: 'heavy', name: 'UMP', desc: 'Slow, strong SMG', rpm: 600, dmg: 24, headMult: 1.8, pellets: 1,
+      mag: 25, reserve: Infinity, reload: 2.0,
+      spread: { stand: 0.7, move: 1.5, air: 3.2, slide: 1.6, crouch: 0.5 }, heatPerShot: 0.1,
+      falloff: { start: 18, end: 50, min: 0.55 },
+      recoil: { up: 0.3, side: 0.1, max: 1.8, recover: 8 },
+      ads: { time: 0.13, fovMult: 0.78, spreadMult: 0.45, speedMult: 0.8, recoilMult: 0.7 },
+    },
+    sawed: { // two shots, deadly when you stand next to somebody
+      id: 'sawed', name: 'Sawed-off', desc: 'Two huge shots', rpm: 200, dmg: 14, headMult: 1.3, pellets: 10, semi: true,
+      mag: 2, reserve: Infinity, reload: 1.9,
+      spread: { stand: 6.0, move: 6.5, air: 7.5, slide: 6.0, crouch: 5.5 }, heatPerShot: 0,
+      falloff: { start: 5, end: 16, min: 0.1 },
+      recoil: { up: 5.5, side: 1.2, max: 10, recover: 6 },
+      ads: { time: 0.14, fovMult: 0.88, spreadMult: 0.75, speedMult: 0.9, recoilMult: 0.85 },
+    },
+    dmr: { // one shot per click, with a scope: two body shots leave 4 HP, a headshot kills
+      id: 'dmr', name: 'Marksman', desc: 'Scope, one per click', rpm: 220, dmg: 48, headMult: 2.1, pellets: 1, semi: true, scope: true,
+      mag: 12, reserve: Infinity, reload: 2.4,
+      spread: { stand: 2.6, move: 4.5, air: 7.0, slide: 4.5, crouch: 1.8 }, heatPerShot: 0.3,
+      falloff: { start: 200, end: 300, min: 1 },
+      recoil: { up: 2.6, side: 0.5, max: 6, recover: 6 },
+      ads: { time: 0.2, fovMult: 0.42, spreadMult: 0.03, speedMult: 0.55, recoilMult: 0.75 },
+    },
     shotgun: {
       id: 'shotgun', name: 'Shotgun', desc: 'Heavy hits', rpm: 80, dmg: 12, headMult: 1.5, pellets: 8,
       mag: 6, reserve: Infinity, reload: 2.6,
@@ -90,10 +144,20 @@ export const CONFIG = {
       recoil: { up: 1.3, side: 0.3, max: 4, recover: 9 },
       ads: { time: 0.1, fovMult: 0.8, spreadMult: 0.35, speedMult: 0.9, recoilMult: 0.75 },
     },
+    revolver: { // the other sidearm: a headshot kills
+      id: 'revolver', name: 'Revolver', desc: 'Slow and strong', rpm: 140, dmg: 52, headMult: 2, pellets: 1, semi: true, secondary: true,
+      mag: 6, reserve: Infinity, reload: 2.2,
+      spread: { stand: 0.5, move: 1.6, air: 3.2, slide: 1.8, crouch: 0.35 }, heatPerShot: 0.4,
+      falloff: { start: 22, end: 50, min: 0.55 },
+      recoil: { up: 4, side: 0.6, max: 7, recover: 7 },
+      ads: { time: 0.13, fovMult: 0.75, spreadMult: 0.3, speedMult: 0.85, recoilMult: 0.75 },
+    },
   },
 };
 export const WEAPON_IDS = Object.keys(CONFIG.weapons).filter(id => !CONFIG.weapons[id].secondary); // the guns you can choose
-export const SECONDARY = 'pistol';
+export const SIDEARMS = Object.keys(CONFIG.weapons).filter(id => CONFIG.weapons[id].secondary); // the second gun (Q)
+export const POWERS = CONFIG.powers.list, POWER_IDS = Object.keys(POWERS);
+export const nameOfKill = id => (CONFIG.weapons[id] || POWERS[id] || CONFIG.weapons.rifle).name; // a gun, or the grenade
 export const weaponOf = id => CONFIG.weapons[id] || CONFIG.weapons[CONFIG.defaultWeapon];
 // Player skins: client/assets/chars/<name>.glb. The server gives every player a random one that nobody else is using.
-export const SKINS = ['adventurer', 'astronaut', 'beach', 'business-man', 'casual', 'farmer', 'hoodie', 'king', 'punk', 'swat', 'woman', 'worker'];
+export const SKINS = ['adventurer', 'astronaut', 'banana', 'beach', 'business-man', 'casual', 'farmer', 'hoodie', 'king', 'punk', 'swat', 'woman', 'worker'];

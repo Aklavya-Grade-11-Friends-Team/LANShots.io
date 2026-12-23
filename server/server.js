@@ -6,9 +6,10 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from './vendor/ws/wrapper.mjs';
 import { MAP_FILE } from '../client/src/map.js';
-import { CONFIG, weaponOf, WEAPON_IDS, SECONDARY } from '../client/src/config.js';
+import { CONFIG, weaponOf, WEAPON_IDS, SIDEARMS, POWER_IDS } from '../client/src/config.js';
 import { falloff, rayPlayer, randomInCone } from '../client/src/combat.js';
 import { Bots } from './bots.js';
+import { Powers } from './powers.js';
 import { listMaps, listSkins, listSounds, loadMap } from './assets.js';
 import { startTunnel } from './online.js';
 
@@ -55,7 +56,7 @@ const M = CONFIG.match, P = CONFIG.player, GG = CONFIG.gunGame, BC = CONFIG.bots
 const END_SCREEN_MS = Number(process.env.END_MS) || 10000;
 const MIN_MS = Number(process.env.MIN_MS) || 60000; // length of one "minute" of the match timer (env MIN_MS=2000 makes tests fast)
 // lobby options: minutes (0 = unlimited), kill limit, game mode, fill the teams with bots up to this size, how good the bots are
-const opts = { map: MAP_FILE, time: M.defaultTime, score: Number(process.env.WIN_SCORE) || M.defaultScore, mode: 'tdm', bots: BC.default, skill: BC.defaultSkill };
+const opts = { map: MAP_FILE, time: M.defaultTime, score: Number(process.env.WIN_SCORE) || M.defaultScore, mode: 'tdm', bots: BC.default, skill: BC.defaultSkill, pw: 1 }; // pw: powers on / off
 let matchEnd = 0, endReturn = 0; // timestamps (ms): when the timer runs out / when the end screen returns to the lobby
 const players = new Map();
 let nextId = 1, phase = 'lobby', score = [0, 0], winner = 0; // phase: lobby | playing | ended. winner = team (solo modes: player id), 0 on 'ended' = draw
@@ -82,7 +83,7 @@ function takeSkin(p, id) { // choose a character: free ones, or one that a bot i
 }
 function newPlayer(ws) {
   const p = { id: nextId++, name: '', cools: {}, online: true, team: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, hp: P.maxHp, alive: false, k: 0, d: 0, a: 0, shots: 0, hitsN: 0, streak: 0, multi: 0, lastKill: 0, ws, bot: false, ready: false, inGame: false, skin: SKINS[0],
-    wid: CONFIG.defaultWeapon, nextWid: CONFIG.defaultWeapon, prim: CONFIG.defaultWeapon, mags: {}, by: new Map(), hist: [], spawnAt: 0, mag: 0, res: 0, sl: 0, ads: 0, st: 'dead', until: 0, nextShot: 0, heat: 0, lastDamage: -1e9, protectUntil: 0, lastMove: 0, air: false };
+    wid: CONFIG.defaultWeapon, nextWid: CONFIG.defaultWeapon, prim: CONFIG.defaultWeapon, side: SIDEARMS[0], nextSide: SIDEARMS[0], pow: [], nextPow: [...CONFIG.powers.default], pcd: {}, heal: 0, blindUntil: 0, shotsInBurst: 0, mags: {}, by: new Map(), hist: [], spawnAt: 0, mag: 0, res: 0, sl: 0, ads: 0, st: 'dead', until: 0, nextShot: 0, heat: 0, lastDamage: -1e9, protectUntil: 0, lastMove: 0, air: false };
   players.set(p.id, p); return p;
 }
 function syncBots() { // add or remove bots so that each team has opts.bots players (people go first; during a match only those who really play count)
@@ -94,14 +95,14 @@ function syncBots() { // add or remove bots so that each team has opts.bots play
     while (have.length > want) players.delete(have.pop().id); // dead ones leave first
     for (let i = have.length; i < want; i++) {
       const p = newPlayer({ readyState: 0 }), used = new Set(named().map(q => q.name));
-      Object.assign(p, { bot: true, ready: true, team: t, skin: freeSkin(), nextWid: bots.nextGun() }); p.name = BC.names.find(n => !used.has(n)) || 'Bot ' + p.id;
+      Object.assign(p, { bot: true, ready: true, team: t, skin: freeSkin(), nextWid: bots.nextGun(), nextPow: bots.nextPowers() }); p.name = BC.names.find(n => !used.has(n)) || 'Bot ' + p.id;
       if (phase === 'playing') respawn(p);
     }
   }
 }
 function checkReady() { if (phase === 'lobby' && humans().length && named().every(p => p.ready)) startMatch(); }
 function toLobby() {
-  phase = 'lobby';
+  phase = 'lobby'; powers.clear();
   for (const p of players.values()) { p.alive = p.inGame = false; p.ready = p.bot; p.st = 'dead'; }
   syncBots(); // people may have come or gone during the match
 }
@@ -170,6 +171,7 @@ function fire(p, m, now) {
   const W = wOf(p);
   if (p.st === 'reloading') return;
   if (now < p.nextShot) return;
+  if (W.burst && now - p.nextShot > 60000 / W.rpm) p.shotsInBurst = 0; // let go in the middle of a burst
   if (p.mag <= 0) { startReload(p, now); return; } // empty mag + fire = auto reload
   const len = Math.hypot(m.dx, m.dy, m.dz);
   if (!(len > 0) || !Number.isFinite(len)) return;
@@ -178,6 +180,7 @@ function fire(p, m, now) {
 
   const interval = 60000 / W.rpm;
   p.nextShot = (now - p.nextShot < interval) ? p.nextShot + interval : now + interval; // keeps the RPM exact while holding the trigger
+  if (W.burst && ++p.shotsInBurst >= W.burst) { p.shotsInBurst = 0; p.nextShot += W.burstPause * 1000; }
   p.mag--; sendAmmo(p);
   p.st = 'firing'; p.until = p.nextShot;
   if (P.endProtectOnFire) p.protectUntil = 0;
@@ -190,15 +193,16 @@ function fire(p, m, now) {
 
   p.shots++;
   const targets = [...players.values()].filter(q => q.alive && isEnemy(p, q)).map(q => ({ q, at: seenAt(q, m.rt, now) })); // no friendly fire
-  const ends = [], hits = new Map(); // hits: victim -> { dmg, head } summed over all pellets of this shot
+  const ends = [], hits = new Map(), shields = new Map(); // hits: victim -> { dmg, head } summed over all pellets of this shot; shields: shield -> damage
   for (let i = 0; i < (W.pellets || 1); i++) {
     const d = randomInCone(dir, deg);
-    let best = map.raycast(o, d, CONFIG.range), victim = null, head = false;
+    let best = map.raycast(o, d, CONFIG.range), victim = null, head = false; const wall = powers.shieldOnRay(o, d, best); if (wall) best = wall.t;
     for (const { q, at } of targets) {
       const h = rayPlayer(o, d, at);
       if (h && h.t < best) { best = h.t; victim = q; head = h.head; }
     }
     ends.push([r2(o.x + d.x * best), r2(o.y + d.y * best), r2(o.z + d.z * best)]);
+    if (wall && !victim) shields.set(wall.zone, (shields.get(wall.zone) || 0) + W.dmg);
     if (victim && now >= victim.protectUntil) { // spawn protection ignores the hit
       const h = hits.get(victim) || { dmg: 0, head: false };
       h.dmg += W.dmg * (head ? W.headMult : 1) * falloff(W.falloff, best); h.head = h.head || head;
@@ -207,19 +211,23 @@ function fire(p, m, now) {
   }
   broadcast({ t: 'shotFired', id: p.id, o: [r2(o.x), r2(o.y), r2(o.z)], end: ends[0], ends });
   if (hits.size) p.hitsN++;
+  for (const [zone, dmg] of shields) powers.hurtShield(zone, dmg);
   for (const [victim, h] of hits) {
-    if (!victim.alive) continue;
-    victim.hp -= h.dmg; victim.lastDamage = now; victim.by.set(p.id, (victim.by.get(p.id) || 0) + h.dmg);
-    if (victim.bot) bots.hurt(victim, p);
-    const dead = victim.hp <= 0;
-    send(p, { t: 'hit', k: 'dealt', dmg: r2(h.dmg), head: h.head, kill: dead, victim: dead ? victim.name : undefined, vid: victim.id });
-    send(victim, { t: 'hit', k: 'taken', dmg: r2(h.dmg), ox: r2(p.x), oz: r2(p.z) });
-    if (dead) killPlayer(victim, p, h.head, now);
+    damage(victim, p, h.dmg, h.head, p.wid, now);
     if (phase !== 'playing') return; // that kill ended the match
   }
 }
+function damage(victim, p, dmg, head, w, now) { // p hurts victim with gun or grenade w
+  if (!victim.alive) return;
+  victim.hp -= dmg; victim.lastDamage = now; victim.by.set(p.id, (victim.by.get(p.id) || 0) + dmg);
+  if (victim.bot) bots.hurt(victim, p);
+  const dead = victim.hp <= 0;
+  send(p, { t: 'hit', k: 'dealt', dmg: r2(dmg), head, kill: dead, victim: dead ? victim.name : undefined, vid: victim.id });
+  send(victim, { t: 'hit', k: 'taken', dmg: r2(dmg), ox: r2(p.x), oz: r2(p.z) });
+  if (dead) killPlayer(victim, p, head, now, w);
+}
 
-function killPlayer(v, killer, head, now) {
+function killPlayer(v, killer, head, now, w) {
   const ago = now - killer.lastKill; killer.lastKill = now; killer.multi = ago < CONFIG.multiKillSec * 1000 ? killer.multi + 1 : 1; killer.streak++;
   let helper = null, most = CONFIG.assistDmg; // the other player who did the most damage gets the assist
   for (const [id, dmg] of v.by) { const q = players.get(id); if (q && q !== killer && dmg >= most) { most = dmg; helper = q; } }
@@ -228,11 +236,11 @@ function killPlayer(v, killer, head, now) {
   v.alive = false; v.hp = 0; v.d++; killer.k++; score[killer.team - 1]++;
   const left = Math.ceil(killer.hp), len = Math.hypot(v.x - killer.x, v.z - killer.z) || 1;
   if (killer.alive) killer.hp = Math.min(P.maxHp, killer.hp + P.killHeal); // reward: some health back
-  v.st = 'dead'; v.until = 0; v.sl = 0; v.ads = 0;
+  v.st = 'dead'; v.until = 0; v.sl = 0; v.ads = 0; v.heal = v.blindUntil = 0;
   broadcast({ t: 'weaponState', id: v.id, st: 'dead', dur: 0 });
   // mu = kills in a row within a few seconds, st = kills since the killer last died, dx/dz = direction of the shot (the body falls that way)
-  broadcast({ t: 'kill', killer: killer.name, victim: v.name, head, kid: killer.id, vid: v.id, team: killer.team, w: killer.wid, mu: killer.multi, st: killer.streak, aid: helper ? helper.id : 0, dx: r2((v.x - killer.x) / len), dz: r2((v.z - killer.z) / len) });
-  send(v, { t: 'died', by: killer.name, head, respawnMs: P.respawnMs, hp: left, w: killer.wid });
+  broadcast({ t: 'kill', killer: killer.name, victim: v.name, head, kid: killer.id, vid: v.id, team: killer.team, w, mu: killer.multi, st: killer.streak, aid: helper ? helper.id : 0, dx: r2((v.x - killer.x) / len), dz: r2((v.z - killer.z) / len) });
+  send(v, { t: 'died', by: killer.name, head, respawnMs: P.respawnMs, hp: left, w });
   v.spawnAt = now + P.respawnMs; // from then on the player may press Space to spawn
   if ((solo() ? killer.k : score[killer.team - 1]) >= limit()) return endMatch(solo() ? killer.id : killer.team);
   if (opts.mode === 'gun' && killer.alive && killer.k % GG.killsEach === 0) giveGun(killer, gunFor(killer), now);
@@ -255,19 +263,20 @@ function respawn(p, start = false) {
   if (!best) best = { x: 0, y: map.max[1] + 1, z: 0 }; // no open spot at all (a very full map): drop in from above
   const now = Date.now();
   if (p.bot && opts.mode !== 'gun') p.nextWid = bots.nextGun();
+  p.side = p.nextSide; p.pow = opts.pw ? [...p.nextPow] : [];
   p.wid = p.prim = gunFor(p); p.mags = {}; p.cools = {}; p.by.clear(); p.hist = []; // the gun picked in the lobby / on the death screen
   Object.assign(p, { x: best.x, y: best.y, z: best.z, hp: P.maxHp, alive: true, inGame: true, heat: 0, nextShot: 0, sl: 0, ads: 0,
     lastDamage: -1e9, protectUntil: now + P.spawnProtect * 1000, lastMove: 0, air: false });
   fullAmmo(p); if (p.bot) bots.spawned(p);
-  send(p, { t: 'respawn', x: r2(best.x), y: r2(best.y), z: r2(best.z), prot: P.spawnProtect, w: p.wid });
+  send(p, { t: 'respawn', x: r2(best.x), y: r2(best.y), z: r2(best.z), prot: P.spawnProtect, w: p.wid }); powers.tell(p, now);
   sendAmmo(p);
   setState(p, 'idle', 0, now);
 }
 function startMatch() {
   if (phase !== 'lobby' || (solo() ? named().length < 2 : !teamSize(1) || !teamSize(2))) return;
-  phase = 'playing'; score = [0, 0]; winner = 0;
+  phase = 'playing'; score = [0, 0]; winner = 0; powers.clear();
   matchEnd = opts.time ? Date.now() + opts.time * MIN_MS : 0;
-  for (const p of named()) { p.k = p.d = p.a = p.shots = p.hitsN = p.streak = p.multi = p.lastKill = 0; p.alive = false; p.ready = false; }
+  for (const p of named()) { p.k = p.d = p.a = p.shots = p.hitsN = p.streak = p.multi = p.lastKill = 0; p.alive = false; p.ready = false; p.pcd = {}; }
   for (const p of named()) respawn(p, true);
 }
 function timeUp() { // higher score wins, equal = draw
@@ -275,7 +284,7 @@ function timeUp() { // higher score wins, equal = draw
   const [a, b] = named().filter(p => p.inGame).sort((x, y) => y.k - x.k); endMatch(a && a.k > (b ? b.k : 0) ? a.id : 0);
 }
 function endMatch(w) { // w = winning team (solo modes: player id), 0 = draw
-  phase = 'ended'; winner = w; matchEnd = 0; endReturn = Date.now() + END_SCREEN_MS;
+  phase = 'ended'; powers.clear(); winner = w; matchEnd = 0; endReturn = Date.now() + END_SCREEN_MS;
   for (const p of named()) { p.alive = false; p.st = 'dead'; }
   setTimeout(() => { if (phase === 'ended') toLobby(); }, END_SCREEN_MS);
 }
@@ -303,6 +312,8 @@ wss.on('connection', (ws, req) => { ws.far = !!(req.headers['cf-connecting-ip'] 
       if (!p.inGame) { p.team = m.team; p.ready = false; if (phase === 'lobby') syncBots(); } // only before you are in the match
     } else if (m.t === 'loadout') { // choose a gun: it becomes active at the next spawn (match start, respawn, joining a match)
       if (WEAPON_IDS.includes(m.w)) p.nextWid = m.w;
+      if (SIDEARMS.includes(m.s)) p.nextSide = m.s;
+      if (Array.isArray(m.p)) { const l = [...new Set(m.p)].filter(k => POWER_IDS.includes(k)); if (l.length === CONFIG.powers.pick) p.nextPow = l; }
     } else if (m.t === 'skin') { // choose a character, outside a match
       if (!p.inGame) takeSkin(p, m.s);
     } else if (m.t === 'opts') { // match options, only in the lobby
@@ -312,6 +323,7 @@ wss.on('connection', (ws, req) => { ws.far = !!(req.headers['cf-connecting-ip'] 
         if (Object.hasOwn(CONFIG.modes, m.mode)) opts.mode = m.mode;
         if (m.map) useMap(m.map);
         if (Object.hasOwn(BC.skills, m.skill)) opts.skill = m.skill;
+        if (m.pw === 0 || m.pw === 1) opts.pw = m.pw;
         if (BC.fill.includes(m.bots) && m.bots !== opts.bots) { opts.bots = m.bots; syncBots(); }
         checkReady(); // e.g. everybody was ready and only the bots were missing
       }
@@ -330,7 +342,9 @@ wss.on('connection', (ws, req) => { ws.far = !!(req.headers['cf-connecting-ip'] 
     } else if (m.t === 'fire') {
       fire(p, m, now);
     } else if (m.t === 'switch') { // Q / mouse wheel: main gun <-> pistol
-      if (p.alive && phase === 'playing' && opts.mode !== 'gun') giveGun(p, p.wid === SECONDARY ? p.prim : SECONDARY, now);
+      if (p.alive && phase === 'playing' && opts.mode !== 'gun') giveGun(p, p.wid === p.side ? p.prim : p.side, now);
+    } else if (m.t === 'power') { // E / F: use a power
+      if (p.alive && phase === 'playing' && (m.i === 0 || m.i === 1) && !powers.use(p, m.i, m, now)) powers.tell(p, now); // did not work: say what the real waiting times are
     } else if (m.t === 'reload') {
       if (p.alive && phase === 'playing') startReload(p, now);
     }
@@ -357,6 +371,7 @@ setInterval(() => {
 function tick(now, dt) {
   if (phase === 'playing' && matchEnd && now >= matchEnd) return timeUp();
   if (phase !== 'playing') return;
+  powers.tick(now); if (phase !== 'playing') return; // a grenade just won the match
   for (const p of named()) {
     if (p.bot) bots.tick(p, now, dt);
     if (phase !== 'playing') return; // a bot just won the match
@@ -364,6 +379,7 @@ function tick(now, dt) {
     if (p.heat > 0) p.heat = Math.max(0, p.heat - CONFIG.spread.heatMax / CONFIG.spread.recoverTime * dt);
     if (p.st === 'reloading' && now >= p.until) stepReload(p, now);
     else if (p.st === 'firing' && now >= p.until) p.st = 'idle'; // shots are announced by shotFired
+    if (p.heal > 0) { const h = Math.min(p.heal, CONFIG.powers.list.heal.hp / CONFIG.powers.list.heal.time * dt); p.heal -= h; p.hp = Math.min(P.maxHp, p.hp + h); }
     if (p.hp < P.maxHp && now - p.lastDamage > P.regenDelay * 1000) p.hp = Math.min(P.maxHp, p.hp + P.regenPerSec * dt);
   }
 }
@@ -375,10 +391,12 @@ function snapshot(now) {
     rd: p.ready ? 1 : 0, ig: p.inGame ? 1 : 0, sk: p.skin, a: p.a, ac: p.shots ? Math.round(p.hitsN / p.shots * 100) : 0, bt: p.bot ? 1 : 0 }));
   broadcast({ t: 'snap', n: now, ph: phase, sc: score, win: winner, lim: limit(), opt: opts,
     tl: phase === 'playing' && matchEnd ? Math.max(0, matchEnd - now) : -1, // ms left on the match timer (-1 = no time limit)
+    zn: powers.view(), // smoke clouds and shields
     er: phase === 'ended' ? Math.max(0, endReturn - now) : 0,               // ms until the end screen returns to the lobby
     players: list });
 }
-const bots = new Bots({ map: () => map, players, isEnemy, fire, reload: startReload, respawn, skill: () => BC.skills[opts.skill] });
+const powers = new Powers({ map: () => map, players, isEnemy, origin: resolveOrigin, damage, send, broadcast, running: () => phase === 'playing' });
+const bots = new Bots({ map: () => map, players, isEnemy, fire, reload: startReload, respawn, skill: () => BC.skills[opts.skill], power: (p, i, d, now) => powers.use(p, i, { dx: d.x, dy: d.y, dz: d.z }, now), smoked: (a, b) => powers.smoked(a, b) });
 
 bots.nav; // prepare the walking map before anybody joins
 server.on('error', e => { console.log(e.code === 'EADDRINUSE' ? `Port ${PORT} is already in use. The server is probably running in another window: close that one first.` : e.message); process.exit(1); });
