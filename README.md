@@ -4,9 +4,11 @@ Browser FPS for a school LAN (works without internet) and, if you want, for frie
 ## Playing with friends at home (online)
 1. Only on the host PC, once: download `cloudflared-windows-amd64.exe` from Cloudflare (https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/), rename it to `cloudflared.exe` and put it into this folder.
 2. Start `start-online.bat` instead of `start-server.bat`.
-3. After a few seconds the window shows a link like `https://some-words.trycloudflare.com`. Send it to your friends; in the lobby "Copy online link" copies it too.
+3. After about 15 seconds the window shows a link like `https://some-words.trycloudflare.com`. Send it to your friends; in the lobby "Copy online link" copies it too.
 
 LAN players keep using the normal address, everybody meets in the same room. The link is new after every start and works as long as the window is open. Anyone who has the link can join, so send it only to friends. Some school networks block such connections; then host from home.
+
+The link does not open ("site can't be reached")? The window must still be open, and it must be the link from this start, not an old one. If only one friend has the problem: try mobile data, or run `ipconfig /flushdns` and restart the browser.
 
 ## Playing
 - Join, choose your character (each one can be worn by one player) and your loadout at the bottom of the lobby, press "I'm ready". The match starts when everyone is ready.
