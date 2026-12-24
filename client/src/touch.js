@@ -12,11 +12,11 @@ const el = (cls, text) => { const e = document.createElement('div'); e.className
 const layer = el(''), base = el('tbase'), knob = el('tknob'), fingers = new Map(); // finger id -> what it is doing
 layer.id = 'touch'; base.append(knob); layer.append(base);
 const buttons = {};
-for (const [id, text] of [['fire', 'Fire'], ['aim', 'Aim'], ['jump', 'Jump'], ['slide', 'Slide'], ['reload', 'Reload'], ['swap', 'Pistol'], ['power1', ''], ['power2', ''], ['board', 'Score'], ['menu', 'Menu']]) {
-  const b = buttons[id] = el('tb t-' + id, text); b.dataset.b = id; layer.append(b);
+for (const [id, text, pic] of [['fire', 'Shoot', 'fire'], ['aim', 'Aim', 'aim'], ['jump', 'Jump', 'jump'], ['slide', 'Slide', 'slide'], ['reload', 'Reload', 'reload'], ['swap', 'Change gun', 'swap'], ['power1', 'Power 1', ''], ['power2', 'Power 2', ''], ['board', 'Scoreboard', 'board'], ['menu', 'Settings', 'gear']]) {
+  const b = buttons[id] = el('tb t-' + id); b.dataset.b = id; b.setAttribute('role', 'button'); b.setAttribute('aria-label', text); if (pic) b.innerHTML = icon(pic); layer.append(b);
 }
 export const powerButtons = [buttons.power1, buttons.power2]; // hud.js draws the power and its waiting time into them
-const label = (id, text) => { if (buttons[id].textContent !== text) buttons[id].textContent = text; };
+const face = (id, key, text, html) => { const b = buttons[id]; if (b._face === key) return; b._face = key; b.setAttribute('aria-label', text); b.innerHTML = html; }; // another picture on a button
 let unit = 4, G = null, edit = null; // unit = 1 % of the short side of the screen (px); G = the functions main.js gives us; edit = the layout editor is open
 
 export function initTouch(game) { // { player, fire(on), aim(), reload(), swap(), power(i), board(), menu(), changed() }
@@ -77,8 +77,8 @@ function release() { // let go of everything (death, menu)
   fingers.clear(); for (const b of Object.values(buttons)) b.classList.remove('on'); base.classList.remove('on'); G.player.stick = null; G.player.keys = {}; G.fire(false);
 }
 export function showTouch(on) { on = on && touch.on; if (!on && G && touch.on && !edit) release(); layer.classList.toggle('show', on || !!edit); }
-export function updateTouch(aiming, other) { // every frame while playing. other = name of the gun you would change to, '' = cannot change
-  const P = G.player; label('slide', P.stick ? 'Slide' : P.crouching ? 'Stand' : 'Crouch'); label('swap', other); buttons.swap.style.display = other ? '' : 'none';
+export function updateTouch(aiming, other) { // every frame while playing. other = { name, pic } of the gun you would change to, null = cannot change
+  const P = G.player; const low = P.stick ? 'slide' : P.crouching ? 'stand' : 'crouch'; face('slide', low, low, icon(low)); if (other) face('swap', other.name, 'Change to ' + other.name, `<img src="${other.pic}" alt="" draggable="false">${icon('swap')}`); buttons.swap.style.display = other ? '' : 'none';
   buttons.slide.classList.toggle('dim', !!P.stick && !P.slideReady); buttons.aim.classList.toggle('on', aiming);
 }
 

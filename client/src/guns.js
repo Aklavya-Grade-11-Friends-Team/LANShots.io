@@ -162,14 +162,16 @@ export class Gun {
     this.tilt += (tilt - this.tilt) * Math.min(1, dt * 16);
   }
 }
-// White side view of every gun for the kill feed, drawn once at the start. Returns { rifle: 'data:image/png...', ... }
+// Side view of every gun, drawn once at the start: white for the kill feed and the HUD, light and shaded for the menus. Returns { white: { rifle: 'data:image/png...', ... }, shaded: { ... } }
 export function gunIcons() {
-  const R = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }), out = {}, white = new THREE.MeshBasicMaterial({ color: 0xffffff }), box = new THREE.Box3();
-  for (const id in models) {
-    const s = new THREE.Scene(); box.makeEmpty(); for (const { g } of models[id]) { s.add(new THREE.Mesh(g, white)); g.computeBoundingBox(); box.union(g.boundingBox); }
-    const w = box.max.z - box.min.z, h = box.max.y - box.min.y, H = 48, W = Math.round(H * w / h), cam = new THREE.OrthographicCamera(-w / 2, w / 2, h / 2, -h / 2, 0.01, 10);
+  const R = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }), out = { white: {}, shaded: {} }, white = new THREE.MeshBasicMaterial({ color: 0xffffff }), box = new THREE.Box3();
+  const light = new Map(), pale = m => { if (!light.has(m)) light.set(m, new THREE.MeshLambertMaterial({ color: (m.color || new THREE.Color(1, 1, 1)).clone().lerp(new THREE.Color(1, 1, 1), 0.45) })); return light.get(m); }; // the real guns are nearly black: too dark for a dark menu
+  for (const style in out) for (const id in models) {
+    const s = new THREE.Scene(); s.add(new THREE.HemisphereLight(0xffffff, 0x7080b0, 2)); const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(3, 4, 1); s.add(sun);
+    box.makeEmpty(); for (const { g, mat } of models[id]) { s.add(new THREE.Mesh(g, style === 'white' ? white : pale(mat))); g.computeBoundingBox(); box.union(g.boundingBox); }
+    const w = box.max.z - box.min.z, h = box.max.y - box.min.y, H = 120, W = Math.round(H * w / h), cam = new THREE.OrthographicCamera(-w / 2, w / 2, h / 2, -h / 2, 0.01, 10);
     cam.position.set(5, (box.max.y + box.min.y) / 2, (box.max.z + box.min.z) / 2); cam.lookAt(0, cam.position.y, cam.position.z);
-    R.setSize(W, H, false); R.render(s, cam); out[id] = R.domElement.toDataURL();
+    R.setSize(W, H, false); R.render(s, cam); out[style][id] = R.domElement.toDataURL();
   }
   R.dispose(); R.forceContextLoss(); return out;
 }

@@ -19,7 +19,7 @@ import { Fx } from './fx.js';
 import { aimAssist } from './aimassist.js';
 import * as hud from './hud.js';
 import { touch, initTouch, sizeTouch, showTouch, updateTouch, fullScreen, powerButtons, editTouch, closeEdit } from './touch.js';
-import { portrait, showPreview, skinName } from './skins.js';
+import { portrait, showStage, skinName } from './skins.js';
 
 const $ = id => document.getElementById(id);
 const SL = CONFIG.player.slide;
@@ -36,7 +36,7 @@ try { [world] = await Promise.all([buildWorld(scene), loadGuns(), document.fonts
 catch (e) { $('loading').textContent = 'Could not load the game files'; throw e; }
 $('loading').remove();
 let map = world.map, maps = [], mapFile = MAP_FILE, mapBusy = false; // maps = all arenas of the server, mapFile = the one I have loaded
-const player = new Player(camera, map), remotes = new Remotes(scene, map), fx = new Fx(scene, map), pfx = new PowerFx(scene, fx), icons = { ...gunIcons(), boom: iconURL('boom') }, powBoxes = [...$('pows').children];
+const player = new Player(camera, map), remotes = new Remotes(scene, map), fx = new Fx(scene, map), pfx = new PowerFx(scene, fx), gunPics = gunIcons(), icons = { ...gunPics.white, boom: iconURL('boom') }, powBoxes = [...$('pows').children];
 remotes.onStep = (r, quiet) => { const p = r.root.position, at = spatial(p.x, p.y, p.z); if (at.dist < 30) sfx('step', { ...at, gain: at.gain * (quiet ? 0.12 : r.team && r.team === myTeam() ? 0.5 : 1.5) }); }; // enemies are louder than friends, crouching is almost silent
 remotes.onFall = r => { const p = r.root.position; sfx('fall', spatial(p.x, p.y, p.z)); fx.dust(p); };
 const vm = new ViewModel(innerWidth / innerHeight);
@@ -49,6 +49,7 @@ try {
   const g = localStorage.getItem('lanshots.gun'), l = JSON.parse(localStorage.getItem('lanshots.loadout') || '{}'); if (WEAPON_IDS.includes(g)) myPick = g; $('name').value = localStorage.getItem('name') || '';
   if (SIDEARMS.includes(l.s)) mySide = l.s; if (Array.isArray(l.p) && l.p.length === 2 && l.p[0] !== l.p[1] && l.p.every(k => POWER_IDS.includes(k))) myPow = l.p;
 } catch {}
+let slot = 0, have = ['', '']; // loadout page: the open slot (0 main gun, 1 sidearm, 2 and 3 powers) / the two guns I carry in this life
 let pows = [], burstLeft = 0; // my powers in this life [{ k, ready (ms) }] / shots of a burst that still have to come
 let net = null, myId = null, sendTimer = 0, alive = false, firing = false, lastUI = 0;
 let S = { ph: 'lobby', players: [], me: null, sc: [0, 0], win: 0, tl: -1, er: 0, opt: { time: CONFIG.match.defaultTime, score: CONFIG.match.defaultScore } };
@@ -74,6 +75,8 @@ const setPixels = () => renderer.setPixelRatio(touch.on && !autoLow ? Math.min(d
 const inMatch = () => S.ph === 'playing' && !!S.me && !!S.me.ig;
 const lockMouse = () => { if (touch.on) return fullScreen(); try { const p = renderer.domElement.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch {} }; // the browser may refuse; then "Click to play" stays
 
+function otherGun() { const id = have[curW.secondary ? 0 : 1]; return S.opt.mode === 'gun' || !id ? null : { name: weaponOf(id).name, pic: icons[id] }; } // the gun on my back
+function mapMiddle() { const a = map.min, b = map.max; return { x: (a[0] + b[0]) / 2, y: 2, z: (a[2] + b[2]) / 2, r: Math.min(b[0] - a[0], b[2] - a[2]) * 0.62 }; } // for the slow flight behind the menus
 const mapReady = () => !mapBusy && (!S.opt.map || S.opt.map === mapFile);
 async function useMap(file) { // the lobby picked another arena
   if (mapBusy || !file || file === mapFile) return; mapBusy = true;
@@ -100,7 +103,7 @@ function openPage(p) { // '' = back to where I was (in a match: play on)
   page = p; if (p && mouseLocked()) document.exitPointerLock(); if (!p && inMatch() && !settingsOpen) lockMouse(); refreshUI();
 }
 document.querySelectorAll('[data-page]').forEach(b => { b.onclick = () => openPage(b.dataset.page); });
-addEventListener('click', e => { if (e.target.closest && e.target.closest('.btn, .chip, .card, .gc, .pc-pow, .seg i, .tab, .sk')) sfx('ui'); });
+addEventListener('click', e => { if (e.target.closest && e.target.closest('.btn, .ib, .chip, .sum, .slot, .opt, .seg i, .tab, .sk')) sfx('ui'); });
 $('copyLink').onclick = () => { // navigator.clipboard does not exist on http pages
   const i = document.createElement('input'); i.value = link; i.style.cssText = 'position:fixed;opacity:0'; document.body.append(i); i.select(); let ok = false; try { ok = document.execCommand('copy'); } catch {} i.remove();
   $('copyLink').textContent = ok ? 'Copied' : link; setTimeout(() => { $('copyLink').textContent = 'Copy online link'; }, ok ? 1300 : 15000);
@@ -119,20 +122,21 @@ function put(parent, kids, key) { // replace the children only when something ch
   if (parent._key === key) return; parent._key = key; parent.replaceChildren(...kids());
 }
 function teamBox(t, stats) { // one team: header and one row per player. stats = kills / deaths instead of gun / ready
-  const best = (x, y) => y.k - x.k || y.a - x.a || x.d - y.d, everyone = solo() && stats;
-  let list = everyone ? [...S.players].sort(best) : S.players.filter(p => p.team === t); if (stats) list.sort(best);
-  const mvp = stats && S.ph === 'ended' && [...S.players].sort(best)[0], half = Math.ceil(list.length / 2), from = everyone && t === 2 ? half : 0; // solo modes: one ranking over both columns
+  const best = (x, y) => y.k - x.k || y.a - x.a || x.d - y.d, everyone = solo();
+  let list = everyone ? (stats ? [...S.players].sort(best) : S.players) : S.players.filter(p => p.team === t); if (stats) list.sort(best);
+  const mvp = stats && S.ph === 'ended' && [...S.players].sort(best)[0], half = Math.ceil(list.length / 2), from = t === 2 ? half : 0; // solo modes: one list over both columns
   if (everyone) list = t === 1 ? list.slice(0, half) : list.slice(half);
-  const team = t === 1 ? 'Red' : 'Blue', box = [], th = el('div', `th ${t === 1 ? 'r' : 'bl'} f sl`, everyone ? (list.length ? `${from + 1} - ${from + list.length}` : '-') : stats ? `${team} ${S.sc[t - 1]}` : solo() ? 'Solo ' : team + ' ');
+  const team = t === 1 ? 'Red' : 'Blue', box = [], th = el('div', `th ${everyone ? 'y' : t === 1 ? 'r' : 'bl'} f`, everyone ? (!stats ? (t === 1 ? 'Everyone for themselves' : '') : list.length ? `Place ${from + 1} - ${from + list.length}` : '') : team); if (stats && !everyone) th.append(el('b', '', S.sc[t - 1]));
   const kd = (...v) => { const s = el('span', 'kd'); s.append(...v.map(x => el('b', '', x))); return s; };
   const ended = S.ph === 'ended'; if (stats) th.append(ended ? kd('K', 'A', 'D', 'Hit') : kd('K', 'A', 'D')); box.push(th); // the hit rate is only shown at the end
   for (const p of list) {
-    const r = el('div', 'p sl' + (p.id === myId ? ' me' : '')); r.append(portrait(p.sk), el('span', 'n', p.name));
-    if (stats) { if (p === mvp && p.k) { const m = el('b', 'rd f', 'MVP'); m.style.margin = '0 auto 0 14px'; r.append(m); } r.append(ended ? kd(p.k, p.a, p.d, p.ac + '%') : kd(p.k, p.a, p.d)); }
+    const r = el('div', 'p' + (p.id === myId ? ' me' : '')); r.append(portrait(p.sk), el('span', 'n', p.name));
+    if (stats) { if (p === mvp && p.k) { const m = el('b', 'rd f', 'MVP'); r.append(m); } r.append(ended ? kd(p.k, p.a, p.d, p.ac + '%') : kd(p.k, p.a, p.d)); }
     else if (p.bt) r.append(el('span', 'tag', 'Bot'));
-    else if (S.ph === 'playing' && p.ig) r.append(el('b', 'rd f', 'Playing')); else if (p.rd) r.append(el('b', 'rd f', 'Ready'));
+    else if (S.ph === 'playing' && p.ig) r.append(el('span', 'tag', 'Playing')); else if (p.rd) { const c = svg('check', 'ic ok'); c.title = 'Ready'; r.append(c); }
     box.push(r);
   }
+  if (!list.length && !stats && !everyone) box.push(el('div', 'p none', 'No players yet'));
   return { box, many: list.length > 5 };
 }
 function fillTeam(e, t, stats) {
@@ -142,6 +146,7 @@ function fillTeam(e, t, stats) {
 for (const id of ['endTeams', 'boardTeams']) $(id).append(el('div', 'team'), el('div', 'team'));
 const tables = id => [1, 2].forEach(t => fillTeam($(id).children[t - 1], t, true));
 
+document.querySelectorAll('[data-ic]').forEach(e => { e.innerHTML = icon(e.dataset.ic); });
 const pic = (src, cls = '') => { const i = el('img', cls); i.src = src; i.alt = ''; i.draggable = false; return i; };
 const svg = (id, cls = 'ic') => { const e = el('span', cls); e.innerHTML = icon(id); return e; };
 const sendLoadout = () => net && net.send({ t: 'loadout', w: myPick, s: mySide, p: myPow });
@@ -149,34 +154,40 @@ function pick({ gun = myPick, side = mySide, pow = myPow }) { // what I get at m
   if (!WEAPON_IDS.includes(gun)) return; myPick = gun; mySide = side; myPow = pow; try { localStorage.setItem('lanshots.gun', gun); localStorage.setItem('lanshots.loadout', JSON.stringify({ s: side, p: pow })); } catch {}
   sendLoadout(); renderGuns();
 }
-const gunCard = (id, on, fn, key) => { const c = el('div', 'gc' + (on ? ' on' : '')); if (key) c.append(el('small', '', key)); c.append(pic(icons[id]), el('b', '', weaponOf(id).name)); return click(c, fn); };
-function renderGuns() { // loadout page, death screen and the button in the lobby
-  put($('loadGuns'), () => WEAPON_IDS.map(id => gunCard(id, id === myPick, () => pick({ gun: id }))), myPick);
-  put($('deadGuns'), () => WEAPON_IDS.map((id, i) => gunCard(id, id === myPick, () => pick({ gun: id }), i + 1)), myPick);
-  put($('loadSide'), () => SIDEARMS.map(id => gunCard(id, id === mySide, () => pick({ side: id }))), mySide);
-  put($('loadPows'), () => POWER_IDS.map(id => { // a click puts the power into the second place and moves the second one to the first
-    const n = myPow.indexOf(id), c = el('div', 'pc-pow' + (n >= 0 ? ' on' : '')), text = el('div'); text.append(el('b', '', POWERS[id].name), el('small', '', POWERS[id].desc)); c.append(svg(id), text, el('i', '', n < 0 ? '' : touch.on ? n + 1 : keyName(settings.keys['power' + (n + 1)])));
-    return click(c, () => { if (n < 0) pick({ pow: [myPow[1], id] }); else pick({ pow: [myPow[1], myPow[0]] }); }); // clicking a chosen one swaps the two keys
-  }), JSON.stringify([myPow, settings.keys, touch.on]));
-  put($('loadStats'), () => {
-    const w = weaponOf(myPick), rpm = w.burst ? 60 * w.burst / (w.burst * 60 / w.rpm + w.burstPause) : w.rpm, bars = [['Damage', w.dmg * w.pellets / 112], ['Fire rate', rpm / 900], ['Range', w.falloff.start / 60], ['Control', 1 - w.recoil.up / 7.5]];
-    return [el('div', 'f', w.name), el('div', 'mute', w.desc), ...bars.map(([t, v]) => { const r = el('div', 'bar1'), k = el('div', 'trk'), u = el('u'); u.style.width = Math.max(4, Math.min(100, v * 100)) + '%'; k.append(u); r.append(el('span', '', t), k); return r; })];
-  }, myPick);
-  put($('chipGun'), () => [pic(icons[myPick], 'g1'), pic(icons[mySide], 'g2'), svg(myPow[0]), svg(myPow[1]), el('span', 'go', 'Loadout')], JSON.stringify([myPick, mySide, myPow]));
-  $('deadKeys').textContent = `${keyName(settings.keys.loadout)}: powers and sidearm`;
+const option = (on, fn, picture, name, key) => { const c = el('div', 'opt' + (on ? ' on' : '')); c.append(picture, el('b', '', name)); if (key) c.append(el('kbd', '', key)); return click(c, fn); }; // one choice in a row of pictures
+const powKey = i => touch.on ? '' : keyName(settings.keys['power' + (i + 1)]);
+const bar = (name, v) => { const r = el('div', 'bar1'), k = el('div', 'trk'), u = el('u'); u.style.width = Math.max(4, Math.min(100, v * 100)) + '%'; k.append(u); r.append(el('span', '', name), k); return r; };
+function choosePower(i, id) { const p = [...myPow]; if (p[1 - i] === id) p[1 - i] = p[i]; p[i] = id; pick({ pow: p }); } // the one from the other place: they change places
+function renderGuns() { // loadout page (four places on the left, the choices for the open one below), death screen and the button in the lobby
+  const noPow = !S.opt.pw && !!net, look = JSON.stringify([slot, myPick, mySide, myPow, settings.keys, touch.on, noPow]), gun = [myPick, mySide][slot], pw = myPow[slot - 2];
+  put($('slots'), () => [['Main gun', pic(gunPics.shaded[myPick]), weaponOf(myPick).name], ['Sidearm', pic(gunPics.shaded[mySide]), weaponOf(mySide).name], ...myPow.map((k, i) => ['Power ' + (i + 1), svg(k), POWERS[k].name, powKey(i)])].map(([label, picture, name, key], i) => {
+    const c = el('div', 'slot' + (i === slot ? ' on' : '') + (i > 1 && noPow ? ' off' : '')), text = el('div'); text.append(el('small', '', label), el('b', '', name)); c.append(picture, text); if (key) c.append(el('kbd', '', key)); return click(c, () => { slot = i; renderGuns(); });
+  }), look);
+  put($('ldStrip'), () => slot === 0 ? WEAPON_IDS.map(id => option(id === myPick, () => pick({ gun: id }), pic(gunPics.shaded[id]), weaponOf(id).name))
+    : slot === 1 ? SIDEARMS.map(id => option(id === mySide, () => pick({ side: id }), pic(gunPics.shaded[id]), weaponOf(id).name))
+    : POWER_IDS.map(id => option(id === pw, () => choosePower(slot - 2, id), svg(id), POWERS[id].name)), look);
+  put($('ldInfo'), () => {
+    if (!gun) return [el('div', 'f', POWERS[pw].name), el('p', '', POWERS[pw].desc), el('p', 'mute', noPow ? 'Powers are switched off in this match' : `Ready again after ${POWERS[pw].cd} seconds`)];
+    const w = weaponOf(gun), rpm = w.burst ? 60 * w.burst / (w.burst * 60 / w.rpm + w.burstPause) : w.rpm;
+    return [el('div', 'f', w.name), el('p', '', w.desc), bar('Damage', w.dmg * w.pellets / 112), bar('Fire rate', rpm / 900), bar('Range', w.falloff.start / 60), bar('Control', 1 - w.recoil.up / 7.5), el('p', 'mute', `${w.mag} rounds, reload ${w.reload} s`)];
+  }, look);
+  $('gunHold').classList.toggle('pw', !gun); let big = $('gunHold').querySelector('.ic'); if (!gun) { if (!big) $('gunHold').append(big = el('span', 'ic')); if (big._k !== pw) { big._k = pw; big.innerHTML = icon(pw); } }
+  put($('deadGuns'), () => WEAPON_IDS.map((id, i) => option(id === myPick, () => pick({ gun: id }), pic(gunPics.shaded[id]), weaponOf(id).name, touch.on ? '' : i + 1)), myPick + touch.on);
+  put($('chipGun'), () => [pic(gunPics.shaded[myPick], 'g1'), pic(gunPics.shaded[mySide], 'g2'), svg(myPow[0]), svg(myPow[1]), el('b', '', 'Loadout')], JSON.stringify([myPick, mySide, myPow]));
+  $('deadKeys').textContent = keyName(settings.keys.loadout);
 }
 renderGuns();
 function renderSkins() { // the skin screen: mine is marked, characters of other people cannot be picked (bots give theirs away)
   const me = S.me && S.me.sk, owner = id => S.players.find(p => p.sk === id && !p.bt && p.id !== myId); $('skinTitle').textContent = skinName(me || '');
   put($('skinGrid'), () => skins.map(id => {
-    const o = owner(id), t = el('div', 'sk' + (id === me ? ' on' : o ? ' off' : '')); t.append(portrait(id, ''), el('b', '', skinName(id)), el('small', '', id === me ? 'You' : o ? o.name : ''));
+    const o = owner(id), t = el('div', 'sk' + (id === me ? ' on' : o ? ' off' : '')); t.append(portrait(id, ''), el('b', '', skinName(id)), el('small', '', id === me ? '' : o ? o.name : ''));
     return o ? t : click(t, () => { mySkin = id; try { localStorage.setItem('lanshots.skin', id); } catch {} if (net) net.send({ t: 'skin', s: id }); });
   }), JSON.stringify([me, skins, skins.map(id => (owner(id) || {}).name)]));
 }
 function renderOptions() {
   const open = S.ph === 'lobby', o = S.opt, at = maps.find(m => m.file === o.map); $('matchRows').classList.toggle('locked', !open); $('openMatch').disabled = !open;
   $('switchTeam').style.display = solo() ? 'none' : ''; $('mapRow').style.display = maps.length > 1 ? '' : 'none'; // no teams in solo modes
-  $('sumMap').textContent = at ? at.name : ''; const sum = [CONFIG.modes[o.mode], o.time ? `${o.time} minutes` : 'No time limit', o.mode === 'gun' ? '' : `${o.score} kills`, o.bots ? `${CONFIG.bots.skills[o.skill].name} bots` : '', o.pw ? '' : 'No powers'].filter(Boolean); put($('sumText'), () => sum.map(t => el('div', '', t)), sum.join());
+  $('sumMap').textContent = at ? at.name : ''; const sum = [CONFIG.modes[o.mode], o.time ? `${o.time} min` : 'No time limit', o.mode === 'gun' ? '' : `${o.score} kills`, o.bots ? `${CONFIG.bots.skills[o.skill].name} bots` : '', o.pw ? '' : 'No powers'].filter(Boolean); $('sumText').textContent = sum.join('  ·  ');
   const plain = l => l.map(v => [v, v || (l === CONFIG.bots.fill ? 'No bots' : 'No limit')]), B = CONFIG.bots;
   for (const [id, key, list] of [['optMap', 'map', maps.map(m => [m.file, m.name])], ['optPw', 'pw', [[1, 'On'], [0, 'Off']]], ['optMode', 'mode', Object.entries(CONFIG.modes)], ['optTime', 'time', plain(CONFIG.match.timeMinutes)], ['optScore', 'score', plain(CONFIG.match.scoreLimits)], ['optBots', 'bots', plain(B.fill)], ['optSkill', 'skill', Object.entries(B.skills).map(([k, v]) => [k, v.name])]]) {
     put($(id), () => list.map(([v, text]) => click(el('i', S.opt[key] === v ? 'on' : '', text), () => net && net.send({ t: 'opts', ...S.opt, [key]: v }))), S.opt[key] + '/' + list.length);
@@ -196,20 +207,20 @@ function refreshUI() { // decides which screen is visible
   if (settingsOpen) return show('s-settings');
   if (!net) return show('s-join');
   if (S.ph === 'ended') {
-    const won = S.win === (solo() ? myId : S.me && S.me.team), who = solo() && S.players.find(p => p.id === S.win);
+    $('s-end').className = 'b duo'; const won = S.win === (solo() ? myId : S.me && S.me.team), who = solo() && S.players.find(p => p.id === S.win);
     $('winText').textContent = !S.win ? 'Draw' : won ? 'Victory' : who ? `${who.name} wins` : 'Defeat';
-    tables('endTeams'); $('endCount').textContent = `Back to the lobby in ${Math.ceil(S.er / 1000)}`; return show('s-end');
+    $('s-end').classList.add(!S.win ? 'draw' : won ? 'won' : 'lost'); tables('endTeams'); $('endCount').textContent = `Back to the lobby in ${Math.ceil(S.er / 1000)}`; return show('s-end');
   }
-  if (page === 'loadout') { renderGuns(); $('powLab').textContent = S.opt.pw ? 'Powers: pick two' : 'Powers are switched off in this match'; return show('s-loadout'); }
+  if (page === 'loadout') { renderGuns(); return show('s-loadout'); }
   if (page === 'match') { renderOptions(); return show('s-match'); }
   if (page === 'skins') { renderSkins(); return show('s-skins'); }
   if (!playing) { // lobby (also for people who join while a match is running)
     fillTeam($('lobbyRed'), 1, false); fillTeam($('lobbyBlue'), 2, false); renderOptions();
     const n = S.players.length, ready = S.players.filter(p => p.rd).length, running = S.ph === 'playing', empty = solo() ? n < 2 : [1, 2].some(t => !S.players.some(p => p.team === t));
-    $('roomCount').textContent = ''; $('copyLink').style.display = link ? '' : 'none'; renderGuns();
-    put($('chipSkin'), () => [S.me ? portrait(S.me.sk) : el('span'), el('b', '', skinName((S.me && S.me.sk) || ''))], (S.me && S.me.sk) || '');
+    $('copyLink').style.display = link ? '' : 'none'; renderGuns();
+    put($('chipSkin'), () => [S.me ? portrait(S.me.sk) : el('span'), el('b', '', 'Character')], (S.me && S.me.sk) || '');
     $('readyText').textContent = running ? 'A match is running' : empty ? (solo() ? 'You need one more player or bots' : 'Both teams need a player or bots') : `${ready} of ${n} ready`;
-    $('readyBtn').textContent = running ? 'Join match' : S.me && S.me.rd ? 'Not ready' : "I'm ready"; $('readyBtn').disabled = !S.me;
+    $('readyBtn').textContent = running ? 'Join match' : S.me && S.me.rd ? 'Not ready' : "I'm ready"; $('readyBtn').disabled = !S.me; $('readyBtn').classList.toggle('y', running || !(S.me && S.me.rd));
     return show('s-lobby');
   }
   show(!alive && S.me && !S.me.alive && deadBy ? 's-dead' : !locked() ? 's-play' : '');
@@ -294,14 +305,14 @@ const onMsg = m => {
     if (m.ph !== was || performance.now() - lastUI > 200) { lastUI = performance.now(); refreshUI(); }
   }
   else if (m.t === 'respawn') {
-    const first = !inMatch(); S.ph = 'playing'; if (S.me) { S.me.ig = 1; S.me.alive = true; } // this message arrives just before the next snapshot
+    const first = !inMatch(); have = [m.w, mySide]; S.ph = 'playing'; if (S.me) { S.me.ig = 1; S.me.alive = true; } // this message arrives just before the next snapshot
     curW = weaponOf(m.w); player.setWeapon(curW); vm.setWeapon(curW.id); showGun(false); hud.unblind(); player.spawn(m); if (first) page = ''; burstLeft = 0;
     needDraw = true; adsHeld = adsToggle = false; deadBy = ''; protUntil = performance.now() + m.prot * 1000; sfx('spawn');
     if (first) { sfx('start'); announce(S.opt.mode === 'gun' ? 'Gun game' : solo() ? 'Everyone for themselves' : 'Fight'); }
     if (first && !locked()) { settingsOpen = false; lockMouse(); } // works if you clicked "ready" just now, otherwise "Click to play" appears
   }
   else if (m.t === 'weapon') { // the server put another gun into my hands
-    curW = weaponOf(m.w); player.setWeapon(curW); vm.setWeapon(curW.id); vm.draw(CONFIG.switchTime); showGun(false); burstLeft = 0; adsToggle = false; W.st = 'idle'; stopReloadSounds(myId); mine.open = 0; mine.next = performance.now() + CONFIG.switchTime * 1000 + 30;
+    curW = weaponOf(m.w); have[curW.secondary ? 1 : 0] = curW.id; player.setWeapon(curW); vm.setWeapon(curW.id); vm.draw(CONFIG.switchTime); showGun(false); burstLeft = 0; adsToggle = false; W.st = 'idle'; stopReloadSounds(myId); mine.open = 0; mine.next = performance.now() + CONFIG.switchTime * 1000 + 30;
     if (S.opt.mode === 'gun') { sfx('levelup'); hud.medal(`Next gun: ${curW.name}`); } else sfx('switch');
   }
   else if (m.t === 'ammoUpdate') { W.mag = m.mag; W.res = m.res; hud.setAmmo(m.mag, m.res, curW.mag); }
@@ -449,6 +460,9 @@ let last = performance.now(), fogWas = 0;
   }
   wasSliding = player.sliding;
   player.applyCamera(dt);
+  if (!inMatch()) { // behind the menus the camera flies slowly around the arena
+    const a = t * 0.00004, c = mapMiddle(); camera.position.set(c.x + Math.sin(a) * c.r, c.y + c.r * 0.55, c.z + Math.cos(a) * c.r); camera.lookAt(c.x, c.y, c.z);
+  }
   // camera FOV: zoom while aiming, small widening kick while sliding
   fovKick += ((player.dashT > 0 ? 12 : player.sliding ? 6 : 0) - fovKick) * Math.min(1, dt * (player.dashT > 0 ? 18 : 8));
   const fov = settings.fov * zoom + fovKick;
@@ -456,7 +470,11 @@ let last = performance.now(), fogWas = 0;
   const isAds = player.adsAmt > 0.5; if (isAds !== wasAds) { wasAds = isAds; if (alive) sfx('ads', { gain: 0.6 }); }
   if (clock !== null) viewT = t - clock - viewDelay;
   if (net && t - pingT > 2000) { pingT = t; net.send({ t: 'ping', c: Math.round(performance.now()) }); }
-  if (page === 'skins' && !settingsOpen) showPreview($('skinView'), S.me && S.me.sk, dt);
+  if (net && !settingsOpen) { // the 3D stage of the menus
+    const me = S.me, seen = id => $(id).classList.contains('show');
+    if (seen('s-loadout')) { if (slot < 2) showStage($('gunHold'), { gun: [myPick, mySide][slot] }, dt); }
+    else if (me && (seen('s-skins') || seen('s-lobby'))) showStage($(seen('s-skins') ? 'skinHold' : 'lobbyHold'), { skin: me.sk, gun: myPick, team: myTeam() }, dt);
+  }
   remotes.update(dt, viewT / 1000); fx.update(dt); pfx.update(dt); const fog = alive ? pfx.inside(camera.position) : 0; if (fog !== fogWas) { fogWas = fog; $('smoked').style.opacity = fog; } world.follow(camera.position);
   if (net) tryFire(t);
   sendTimer += dt;
@@ -471,7 +489,7 @@ let last = performance.now(), fogWas = 0;
     hud.setSlide(player.slideReady, player.sliding ? 1 - player.slideT / SL.time : 1 - player.slideCd / SL.cooldown);
     pows.forEach((p, i) => { p.key = touch.on ? '' : keyName(settings.keys['power' + (i + 1)]); if (p.ready > 0 && t >= p.ready) { p.ready = 0; if (p.said) sfx('ready'); p.said = false; } else if (p.ready > t) p.said = true; });
     hud.setPowers(touch.on ? powerButtons : powBoxes, pows, t);
-    if (touch.on) updateTouch(player.adsWant, S.opt.mode === 'gun' ? '' : curW.secondary ? 'Main' : 'Sidearm');
+    if (touch.on) updateTouch(player.adsWant, otherGun());
     const hint = mapReady() ? '' : 'Loading the map'; if ($('hint').textContent !== hint) $('hint').textContent = hint;
     vm.update(dt, { yaw: player.yaw, pitch: player.pitch, vy: player.vy, moving: player.moving, speed: player.speed, grounded: player.onGround, sliding: player.sliding, ads: player.adsAmt, scope: curW.scope });
   } else if (deadBy) { const w = Math.ceil((deadUntil - t) / 1000), text = w > 0 ? 'Back in ' + w : touch.on ? '' : `Press ${keyName(settings.keys.jump)} to spawn`; $('spawnBtn').disabled = w > 0; if ($('deadTimer').textContent !== text) $('deadTimer').textContent = text; }

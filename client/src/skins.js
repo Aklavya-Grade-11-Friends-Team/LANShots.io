@@ -1,11 +1,13 @@
-// Pictures of the characters (lobby, tables, skin screen) and the turning 3D preview on the skin screen.
+// Pictures of the characters (lobby, tables, skin screen) and the 3D stage of the menus.
 // A picture is client/assets/chars/<name>.png; a new character without one is drawn here from its model.
 import * as THREE from 'three';
 import { Rig } from './rig.js';
+import { Gun } from './guns.js';
+import { Remotes } from './remote.js';
 
 export const skinName = id => { const s = String(id).replace(/[_-]+/g, ' '); return s.charAt(0).toUpperCase() + s.slice(1); };
 
-class Stage { // a small extra 3D scene with one character
+class Stage { // a small extra 3D scene with one character, for the portraits
   constructor(w, h, canvas) {
     this.R = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true }); this.R.setSize(w, h, false);
     this.scene = new THREE.Scene(); this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8890b0, 2.4)); const d = new THREE.DirectionalLight(0xfff0d8, 2.2); d.position.set(1.5, 3, 4); this.scene.add(d);
@@ -35,9 +37,46 @@ export function portrait(id, cls = 'face') {
   i.onerror = () => { i.onerror = null; drawPortrait(id).then(u => { i.src = u; }).catch(() => {}); }; i.src = `./assets/chars/${encodeURIComponent(id)}.png`; return i;
 }
 
-let big = null;
-export function showPreview(canvas, id, dt) { // called every frame while the skin screen is open
-  if (!big) { big = new Stage(canvas.width, canvas.height, canvas); big.cam.position.set(0, 1.15, 4.9); big.cam.lookAt(0, 0.95, 0); }
-  if (id && big.want !== id) { big.want = id; big.set(id).catch(e => console.error('Could not load skin', id, e)); }
-  big.angle += dt * 0.7; big.draw(dt);
+// ---------- the 3D stage of the menus: my character with my gun (lobby, character page) or one gun (loadout page) ----------
+// There is only one canvas; it moves into the page that is open. Drag it to turn what you see.
+let stage = null;
+class MenuStage {
+  constructor() {
+    const c = this.canvas = document.createElement('canvas'); this.R = new THREE.WebGLRenderer({ canvas: c, alpha: true, antialias: true });
+    this.scene = new THREE.Scene(); this.scene.add(new THREE.HemisphereLight(0xffffff, 0x5868a8, 1.9));
+    const light = (color, power, x, y, z) => { const l = new THREE.DirectionalLight(color, power); l.position.set(x, y, z); this.scene.add(l); };
+    light(0xfff0d8, 2.4, -2, 3, -3); light(0x6f9bff, 2.2, 3, 2, 3); // sun from the front, blue edge light from behind
+    this.cam = new THREE.PerspectiveCamera(24, 1, 0.1, 50); this.t = 0; this.turn = 0; this.w = this.h = 0;
+    this.people = new Remotes(this.scene); this.gun = null; this.gunId = '';
+    this.floor = new THREE.Mesh(new THREE.CircleGeometry(0.62, 40), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false })); this.floor.rotation.x = -Math.PI / 2; this.scene.add(this.floor);
+    let x = null; c.onpointerdown = e => { x = e.clientX; c.setPointerCapture(e.pointerId); }; c.onpointermove = e => { if (x !== null) { this.turn += (e.clientX - x) * 0.012; x = e.clientX; } }; c.onpointerup = c.onpointercancel = () => { x = null; };
+  }
+  size(host) {
+    if (this.canvas.parentNode !== host) { host.append(this.canvas); this.turn = 0; }
+    const b = host.getBoundingClientRect(), k = Math.min(devicePixelRatio || 1, 1.5), w = Math.round(b.width * k), h = Math.round(b.height * k); if (!w || !h) return false;
+    if (w !== this.w || h !== this.h) { this.w = w; this.h = h; this.R.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
+    return true;
+  }
+  person(skin, gun, team, dt) { // the same code that draws the other players in a match, so the hands are always right
+    if (this.gun) this.gun.visible = false; this.floor.visible = true;
+    this.people.apply([{ id: 1, name: '', team, x: 0, y: 0, z: 0, yaw: 0.5 + Math.sin(this.t * 0.7) * 0.06 + this.turn, pt: -0.4, alive: true, sk: skin, w: gun, sl: 0, ads: 0, g: 1 }], 0, team, this.t);
+    this.people.update(dt, this.t); this.people.map.get(1).tag.visible = false;
+    this.cam.position.set(0, 1.25, -5.3 * Math.max(1, 0.62 / this.cam.aspect)); this.cam.lookAt(0, 0.93, 0);
+  }
+  weapon(id) {
+    this.people.apply([], 0, 0, this.t); this.floor.visible = false;
+    if (this.gunId !== id) {
+      if (this.gun) this.scene.remove(this.gun); const g = new Gun(id).group, box = new THREE.Box3().setFromObject(g), mid = box.getCenter(new THREE.Vector3()); // (the hidden muzzle flash is a bit in front, that does not matter)
+      g.position.sub(mid); this.gun = new THREE.Group(); this.gun.add(g); this.scene.add(this.gun); this.gunId = id; this.len = Math.max(0.42, box.max.z - box.min.z); this.pop = 0; this.turn = 0;
+      g.traverse(o => { if (o.isMesh && o.material.color && !o.material.map) { o.material = o.material.clone(); o.material.color.lerp(new THREE.Color(1, 1, 1), 0.12); } }); // the guns are nearly black
+    }
+    this.gun.visible = true; this.pop = Math.min(1, this.pop + 0.06); const k = 0.85 + 0.15 * (1 - (1 - this.pop) ** 3);
+    this.gun.rotation.set(0, -Math.PI / 2 + Math.sin(this.t * 0.6) * 0.45 + this.turn, 0); this.gun.scale.setScalar(k);
+    const d = this.len * 0.62 / Math.tan(12 * Math.PI / 180) / Math.min(this.cam.aspect, 2.4); this.cam.position.set(0, d * 0.16, -d); this.cam.lookAt(0, 0, 0);
+  }
+}
+export function showStage(host, { skin, gun, team = 0 }, dt) { // called every frame while a page with a stage is open. Without a skin: only the gun
+  stage ||= new MenuStage(); if (!stage.size(host)) return; stage.t += dt;
+  if (skin) stage.person(skin, gun, team, dt); else stage.weapon(gun);
+  stage.R.render(stage.scene, stage.cam);
 }

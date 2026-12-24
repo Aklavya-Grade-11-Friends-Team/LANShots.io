@@ -25,13 +25,14 @@ function solveLimb(upper, lower, end, target, bend) {
   pointAt(lower, end, S.clone().addScaledVector(to, d));
 }
 
+const WIDE = { banana: { R: [0.01, 0, 0.08], L: [0.01, 0, 0.05], gun: 0.07 } }; // bodies that are thicker than a person: the shoulders of other players move [right, up, forward] in metres, and the gun a bit further forward
 const ARM = /^(UpperArm|LowerArm|Wrist|Index|Middle|Ring|Pinky|Thumb)/;
 
 export class Rig {
   // armsOnly: keep only the arms (first-person view)
   static async create(skin, team, armsOnly = false) {
     const m = await loadGLB(new URL(`../assets/chars/${skin}.glb`, import.meta.url).href);
-    return new Rig(cloneModel(m.scene), m.clips, team, armsOnly);
+    const rig = new Rig(cloneModel(m.scene), m.clips, team, armsOnly); rig.wide = WIDE[skin] || null; return rig;
   }
   constructor(model, clips, team, armsOnly) {
     this.model = model; this.clips = clips; this.mats = new Set(); this.bones = {};

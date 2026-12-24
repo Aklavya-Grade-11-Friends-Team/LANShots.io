@@ -159,7 +159,8 @@ export class Remotes {
 
     // ---- 4. the gun: stock against the right shoulder, pointing exactly where the player aims; then both hands go onto it ----
     const aim = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, r.yaw, 0, 'YXZ')), g = r.gun.group, t = r.gun.tilt;
-    const H = r.gun.def.hold || [-0.07, -0.1, -0.25], at = B.UpperArmR.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(H[0] - 0.04 * r.ads, H[1] + 0.05 * r.ads - 0.03 * t, H[2] + 0.05 * r.kick).applyQuaternion(aim));
+    if (rig.wide) for (const s of ['L', 'R']) shift(B['UpperArm' + s], new THREE.Vector3(rig.wide[s][0], rig.wide[s][1], -rig.wide[s][2]).applyAxisAngle(Y, r.yaw));
+    const H = r.gun.def.hold || [-0.07, -0.1, -0.25], at = B.UpperArmR.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(H[0] - 0.04 * r.ads, H[1] + 0.05 * r.ads - 0.03 * t, H[2] - (rig.wide ? rig.wide.gun : 0) + 0.05 * r.kick).applyQuaternion(aim));
     g.position.copy(r.root.worldToLocal(at)); g.rotation.set(pitch + 0.07 * r.kick + 0.15 * t, 0, -0.35 * t, 'YXZ');
     rig.holdGun(r.gun);
     r.lastGun = (r.lastGun || new THREE.Matrix4()).copy(g.matrixWorld);
