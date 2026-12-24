@@ -49,7 +49,7 @@ input{background:rgba(5,10,28,.6);border:2px solid rgba(169,186,240,.4);border-r
 /* ---- one choice out of a few ---- */
 .seg{display:flex;gap:3px;width:100%;padding:3px;border-radius:var(--r);background:rgba(5,10,28,.55)}.seg i{flex:1;text-align:center;padding:8px 0;border-radius:7px;font:800 21px 'Barlow Condensed',sans-serif;font-style:normal;text-transform:uppercase;letter-spacing:.02em;color:var(--mute);cursor:pointer}.seg i:hover{color:#fff;background:var(--soft)}.seg i.on{background:var(--yel);color:var(--ink)}
 .row{display:flex;align-items:center;justify-content:space-between;padding:14px 0;border-bottom:1px solid var(--line)}.row:last-child{border-bottom:0}.row>span:first-child{font-size:19px}
-#matchRows{width:640px}#matchRows .seg{width:370px}#matchRows.locked{opacity:.5}.locked .seg i{cursor:default}
+#matchRows{width:720px}#matchRows .seg{width:470px}.seg.two{flex-wrap:wrap}.seg.two i{flex:0 0 calc(25% - 3px)}#modeText{padding:0 0 10px;text-align:right}.touch #matchRows .row{padding-top:3px;padding-bottom:3px}.touch #matchRows .seg i{padding:6px 0}.touch #modeText{padding:0 0 1px}#matchRows{min-height:0;overflow-y:auto;scrollbar-width:none}#matchRows.locked{opacity:.5}.locked .seg i{cursor:default}
 /* ---- loadout: four places left, the open one large in the middle, its choices below ---- */
 .ld{flex:1;min-height:0;display:grid;grid-template-columns:270px 1fr 270px;gap:24px;align-items:stretch}
 .slots{display:flex;flex-direction:column;justify-content:center;gap:6px}

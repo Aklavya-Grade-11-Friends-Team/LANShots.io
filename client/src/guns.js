@@ -34,7 +34,14 @@ const GUNS = {
     parts: { drum: [0.1, 0.56, -0.8, -0.35] }, travel: 0, drum: [0, 0.35, -0.57] },
 };
 const models = {};
-export const loadGuns = () => Promise.all(Object.entries(GUNS).map(async ([id, def]) => { models[id] = split((await loadGLB(new URL(`../assets/guns/${def.file}.glb`, import.meta.url).href)).scene, def); }));
+// The bat (melee only) has no file: it is a turned piece of wood, drawn here. It points up and a little forward.
+function makeBat() {
+  const tilt = -0.55, turn = pts => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 12).rotateX(tilt), mat = (color) => new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide });
+  const wood = turn([[0.016, 0.1], [0.018, 0.2], [0.027, 0.38], [0.036, 0.52], [0.038, 0.68], [0.032, 0.73], [0, 0.745]]), tape = turn([[0, -0.155], [0.026, -0.15], [0.026, -0.13], [0.0165, -0.115], [0.0165, 0.1]]);
+  GUNS.bat = { scale: 1, grip: [0, 0, 0], fore: [0, -0.075, 0.046], muzzle: [0, 0.63, -0.39], sight: [0, 0.2, 0], eyeDist: 0.4, action: 'none', melee: true, twoHand: true, hold: [-0.12, -0.05, -0.36], parts: {}, travel: 0 };
+  models.bat = [{ name: 'body', g: wood, mat: mat(0xd9a25a) }, { name: 'body', g: tape, mat: mat(0x2b2f3a) }];
+}
+export const loadGuns = () => (makeBat(), Promise.all(Object.entries(GUNS).filter(([, def]) => def.file).map(async ([id, def]) => { models[id] = split((await loadGLB(new URL(`../assets/guns/${def.file}.glb`, import.meta.url).href)).scene, def); })));
 
 // Low-poly guns are one mesh made of many separate pieces. Find the pieces (triangles that share corners) and sort them into parts.
 function split(scene, def) {
@@ -114,7 +121,10 @@ export class Gun {
     this.leftOnMag = 0;                    // 0 = under the barrel, 1 = holding the magazine / a shell (turns the hand)
     this.rightOnBolt = 0;
   }
-  fire(flashScale = 1) { this.shotT = 0; if (this.drumAt) this.drumTurn += Math.PI / 3; this.flashT = 0.05; this.flash.rotation.z = Math.random() * 6.28; this.flash.scale.setScalar((0.8 + Math.random() * 0.5) * flashScale); }
+  fire(flashScale = 1) { this.shotT = 0; if (this.def.melee) return; if (this.drumAt) this.drumTurn += Math.PI / 3; this.flashT = 0.05; this.flash.rotation.z = Math.random() * 6.28; this.flash.scale.setScalar((0.8 + Math.random() * 0.5) * flashScale); }
+  batTurn() { // the bat: back over the shoulder, then through (turns of the whole thing)
+    if (!this.def.melee || this.shotT > 0.45) return { x: 0, y: 0 }; const p = this.shotT / 0.45, wind = pulse(p, 0, 0.3), hit = pulseHold(p, 0.15, 0.4, 0.55, 1); return { x: 0.35 * wind - 1.25 * hit, y: -0.35 * wind + 0.75 * hit };
+  }
   startReload(dur) { this.reload = { t: 0, dur }; this.shotT = 99; }
   stopReload() { this.reload = null; }
 

@@ -1,4 +1,5 @@
 // First-person gun + my own character's arms, drawn in its own scene on top of the world (so it never clips into walls).
+// When a wall or a player is right in front (near = 0..1) the gun is pulled back and raised, as the others see it too.
 // guns.js moves the gun's parts, rig.js puts both hands on it; this file only moves the whole gun around the screen.
 // ADS: the gun moves so that its sight point is exactly at the screen centre.
 import * as THREE from 'three';
@@ -18,6 +19,7 @@ const LOOK = {
   heavy: { hip: [0.16, -0.2, -0.3], kick: 0.32, max: 0.7 },
   sawed: { hip: [0.15, -0.19, -0.32], kick: 1.7, max: 1.8 },
   dmr: { hip: [0.16, -0.2, -0.28], kick: 1.0, max: 1.4 },
+  bat: { hip: [0.17, -0.27, -0.46], kick: 0, max: 0 },
   revolver: { hip: [0.12, -0.17, -0.38], kick: 1.6, max: 1.7 },
 };
 const ease = x => x * x * (3 - 2 * x), clamp01 = x => Math.max(0, Math.min(1, x));
@@ -33,7 +35,7 @@ export class ViewModel {
     this.dot = new THREE.Mesh(new THREE.SphereGeometry(0.0016, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2a2a, depthTest: false, transparent: true })); // red aiming dot
     this.dot.position.z = -0.4; this.dot.renderOrder = 10; this.scene.add(this.dot);
     this.lagX = 0; this.lagY = 0; this.dip = 0; this.dipV = 0; this.wasG = true; this.fallV = 0; // gun trails behind quick turns, dips on landing
-    this.visible = false; this.scoped = false; this.kick = 0; this.draw_ = null; this.bob = 0; this.time = 0; this.slideCur = 0; this.ads = 0;
+    this.visible = false; this.scoped = false; this.kick = 0; this.draw_ = null; this.bob = 0; this.time = 0; this.slideCur = 0; this.ads = 0; this.near = 0;
   }
   setWeapon(id) { if (this.gun) this.root.remove(this.gun.group); this.gun = new Gun(id); this.look = LOOK[id] || LOOK.rifle; this.root.add(this.gun.group); this.kick = 0; }
   async setSkin(skin, team) { // my own sleeves
@@ -82,6 +84,9 @@ export class ViewModel {
     // sliding: gun drops and cants sideways
     this.slideCur += ((st.sliding ? 1 : 0) - this.slideCur) * Math.min(1, dt * 12);
     const sc = this.slideCur; py += -0.02 * sc * h; rz += 0.22 * sc * h; rx += 0.06 * sc * h;
+
+    this.near += ((st.near || 0) - this.near) * (1 - Math.exp(-14 * dt)); const nr = this.near * h; pz += 0.1 * nr; py -= 0.05 * nr; rx += 0.6 * nr;
+    const sw = this.gun.batTurn(); rx += sw.x; ry += sw.y; pz -= 0.12 * Math.max(0, -sw.x);
 
     // recoil: gun jumps back and rotates up, then eases home (smaller while aimed)
     this.kick *= Math.exp(-(this.look.kick > 1 ? 7 : 14) * dt);

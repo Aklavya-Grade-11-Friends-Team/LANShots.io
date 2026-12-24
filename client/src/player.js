@@ -20,6 +20,7 @@ export class Player {
     this.crouching = false;
     this.adsWant = false; this.adsAmt = 0; // adsWant is set by main.js (mouse), adsAmt animates 0 -> 1
     this.assistSlow = 1; this.mouseT = 9;  // aim assist: slows the mouse on a target / seconds since the mouse last moved
+    this.others = [];                      // feet of the other living players (main.js): nobody can stand inside somebody else
     this.dashT = 0; this.dashDir = { x: 0, z: 0 }; // power "Dash"
     addEventListener('blur', () => { this.keys = {}; }); // keys = { forward, back, left, right, jump, slide }, set by main.js (keyboard) and touch.js
     addEventListener('mousemove', e => { if (document.pointerLockElement) this.look(e.movementX, e.movementY, settings.sens, settings.adsSens); });
@@ -105,9 +106,18 @@ export class Player {
     this.fallV = this.vy; const wasG = this.onGround;
     const x0 = this.pos.x, z0 = this.pos.z, n = Math.max(1, Math.ceil(Math.max(Math.hypot(vx, vz), Math.abs(this.vy) + PL.gravity * dt) * dt / 0.12)), h = dt / n;
     for (let i = 0; i < n; i++) this.step(vx, vz, h);
+    this.makeRoom(dt);
     this.speed = dt > 0 ? Math.hypot(this.pos.x - x0, this.pos.z - z0) / dt : 0;
     this.moving = this.speed > 0.5; if (this.onGround && !wasG && this.fallV < -4) this.land = Math.min(0.16, -this.fallV * 0.011); // the camera sinks a little when landing
     if (this.sliding && this.slideT > 0.1 && this.speed < 1) this.endSlide(); // ran into a wall
+  }
+  makeRoom(dt) { // softly pushed out of other players; the map always wins, so nobody is pushed into a wall
+    const p = this.pos; let moved = false;
+    for (const q of this.others) {
+      const dx = p.x - q.x, dz = p.z - q.z, l = Math.hypot(dx, dz), deep = PL.personal - l; if (deep <= 0 || Math.abs(p.y - q.y) > 1.5) continue;
+      const k = deep * Math.min(1, dt * 16), a = l > 0.01 ? [dx / l, dz / l] : [Math.cos(this.yaw), -Math.sin(this.yaw)]; p.x += a[0] * k; p.z += a[1] * k; moved = true;
+    }
+    if (moved) this.map.collide(p, PL.radius, this.h);
   }
   step(vx, vz, dt) {
     const p = this.pos, m = this.map, r = PL.radius, was = this.onGround, x0 = p.x, y0 = p.y, z0 = p.z, dist = Math.hypot(vx, vz) * dt;

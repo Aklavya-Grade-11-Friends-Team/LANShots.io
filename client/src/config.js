@@ -9,7 +9,7 @@ export const CONFIG = {
     spawnProtect: 3,        // seconds of invulnerability after spawning
     endProtectOnFire: true, // firing a shot ends spawn protection early
     respawnMs: 3000,        // wait after dying; then the player presses Space to spawn
-    eye: 1.55, height: 1.7, radius: 0.35,
+    eye: 1.55, height: 1.7, radius: 0.35, personal: 0.8, // personal = how close (m) two players can stand, middle to middle
     headR: 0.25, headY: 1.55,               // head sphere (standing)
     bodyR: 0.35, bodyY0: 0.35, bodyY1: 1.3, // body capsule (vertical segment + radius), standing
     walkSpeed: 6,           // m/s
@@ -35,8 +35,18 @@ export const CONFIG = {
   assistDmg: 30,           // damage you must have done to a player who is then killed by somebody else to get an assist
   multiKillSec: 4,         // kills within this time count as double / triple kill
   switchTime: 0.35,        // seconds before you can shoot after changing gun
-  // Game modes: tdm = team deathmatch, ffa = everyone against everyone, gun = gun game (like ffa; every 2 kills you get the next gun)
-  modes: { tdm: 'Teams', ffa: 'Solo', gun: 'Guns' },
+  // Game modes: tdm = team deathmatch, ffa = everyone against everyone, gun = gun game (like ffa; every 2 kills you get the next gun),
+  // dom = domination, ctf = capture the flag, bomb = plant or stop the bomb (one life per round), kc = kill confirmed, melee = teams with bats
+  modes: { tdm: 'Teams', ffa: 'Solo', gun: 'Guns', dom: 'Domination', ctf: 'Flags', bomb: 'Bomb', kc: 'Tags', melee: 'Bats' },
+  modeText: { tdm: 'Team against team. Every kill is a point', ffa: 'Everyone for themselves. Every kill is a point', gun: 'Every two kills you get the next gun', dom: 'Stand in A, B and C to take them. They bring points', ctf: 'Take their flag and bring it to your own', bomb: 'One life per round. Plant the bomb or stop it', kc: 'A kill only counts when you pick up the tag', melee: 'Team against team, bats only. From behind it is one hit' },
+  // Limits that can be picked in the lobby: [choices, normal, what is counted]. A mode that is not here uses match.scoreLimits (kills).
+  limits: { dom: [[50, 100, 150], 100, 'Points'], ctf: [[1, 3, 5], 3, 'Flags'], bomb: [[2, 3, 5], 3, 'Rounds'], kc: [[10, 20, 30], 20, 'Tags'] },
+  goals: { // radius / reach in metres, everything else in seconds
+    dom: { radius: 3.5, time: 5, every: 3 },                                             // time to take a place alone / each place brings 1 point every ... seconds
+    ctf: { radius: 1.7, back: 20 },                                                      // a flag on the floor goes home by itself after this time
+    kc: { radius: 1.5, life: 30 },
+    bomb: { radius: 3.5, reach: 2.2, round: 90, plant: 4, fuse: 35, defuse: 6, pause: 5 }, // plant and defuse = how long somebody has to stay there
+  },
   gunGame: { order: ['smg', 'ak', 'shotgun', 'burst', 'sniper', 'revolver', 'pistol'], killsEach: 2 },
   // Powers: everybody picks two (keys E and F, can be changed in the settings). cd = seconds until it can be used again (keeps counting while you are dead).
   // throw = how hard it is thrown (m/s) and after how many seconds it goes off
@@ -144,6 +154,12 @@ export const CONFIG = {
       recoil: { up: 1.3, side: 0.3, max: 4, recover: 9 },
       ads: { time: 0.1, fovMult: 0.8, spreadMult: 0.35, speedMult: 0.9, recoilMult: 0.75 },
     },
+    bat: { // only in the mode "Bats". reach = metres, angle = degrees left and right of the aim, back = damage factor from behind
+      id: 'bat', name: 'Bat', desc: 'Swing it', melee: true, reach: 2.5, angle: 40, back: 2, rpm: 100, dmg: 55, headMult: 1, pellets: 1,
+      mag: 1, reserve: Infinity, reload: 1,
+      spread: { stand: 0, move: 0, air: 0, slide: 0, crouch: 0 }, heatPerShot: 0, falloff: { start: 9, end: 10, min: 1 },
+      recoil: { up: 0, side: 0, max: 1, recover: 9 }, ads: { time: 0.2, fovMult: 1, spreadMult: 1, speedMult: 1, recoilMult: 1 },
+    },
     revolver: { // the other sidearm: a headshot kills
       id: 'revolver', name: 'Revolver', desc: 'Slow and strong', rpm: 140, dmg: 52, headMult: 2, pellets: 1, semi: true, secondary: true,
       mag: 6, reserve: Infinity, reload: 2.2,
@@ -154,9 +170,10 @@ export const CONFIG = {
     },
   },
 };
-export const WEAPON_IDS = Object.keys(CONFIG.weapons).filter(id => !CONFIG.weapons[id].secondary); // the guns you can choose
+export const WEAPON_IDS = Object.keys(CONFIG.weapons).filter(id => !CONFIG.weapons[id].secondary && !CONFIG.weapons[id].melee); // the guns you can choose
 export const SIDEARMS = Object.keys(CONFIG.weapons).filter(id => CONFIG.weapons[id].secondary); // the second gun (Q)
 export const POWERS = CONFIG.powers.list, POWER_IDS = Object.keys(POWERS);
+export const limitsOf = mode => CONFIG.limits[mode] || [CONFIG.match.scoreLimits, CONFIG.match.defaultScore, 'Kills']; // [choices, normal, name]
 export const nameOfKill = id => (CONFIG.weapons[id] || POWERS[id] || CONFIG.weapons.rifle).name; // a gun, or the grenade
 export const weaponOf = id => CONFIG.weapons[id] || CONFIG.weapons[CONFIG.defaultWeapon];
 // Player skins: client/assets/chars/<name>.glb. The server gives every player a random one that nobody else is using.

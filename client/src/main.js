@@ -5,12 +5,14 @@ import { MAP_FILE } from './map.js';
 import { Player } from './player.js';
 import { connect } from './net.js';
 import { Remotes } from './remote.js';
-import { CONFIG, WEAPON_IDS, SIDEARMS, POWERS, POWER_IDS, weaponOf, nameOfKill } from './config.js';
+import { CONFIG, WEAPON_IDS, SIDEARMS, POWERS, POWER_IDS, weaponOf, nameOfKill, limitsOf } from './config.js';
 import { settings, initSettingsUI, setSetting, refreshSettingsUI, openTab, click, onEditLayout } from './settings.js';
 import { actionOf, keyName } from './keys.js';
 import { icon, iconURL } from './icons.js';
 import { PowerFx } from './powerfx.js';
 import { smokeBlocks } from './powers.js';
+import { Goals } from './goals.js';
+import { rayPlayer } from './combat.js';
 import { drawCrosshair } from './crosshair.js';
 import { initAudio, setVolume, sfx, reloadSounds, stopReloadSounds, reloadDone, say } from './audio.js';
 import { ViewModel } from './viewmodel.js';
@@ -37,6 +39,8 @@ catch (e) { $('loading').textContent = 'Could not load the game files'; throw e;
 $('loading').remove();
 let map = world.map, maps = [], mapFile = MAP_FILE, mapBusy = false; // maps = all arenas of the server, mapFile = the one I have loaded
 const player = new Player(camera, map), remotes = new Remotes(scene, map), fx = new Fx(scene, map), pfx = new PowerFx(scene, fx), gunPics = gunIcons(), icons = { ...gunPics.white, boom: iconURL('boom') }, powBoxes = [...$('pows').children];
+const goals = new Goals(scene, $('marks'), id => { const r = remotes.map.get(id); return r ? r.root.position : null; });
+goals.onBeep = g => { const at = spatial(g.x, g.y, g.z); sfx('beep', { ...at, gain: at.gain * 0.7 }); };
 remotes.onStep = (r, quiet) => { const p = r.root.position, at = spatial(p.x, p.y, p.z); if (at.dist < 30) sfx('step', { ...at, gain: at.gain * (quiet ? 0.12 : r.team && r.team === myTeam() ? 0.5 : 1.5) }); }; // enemies are louder than friends, crouching is almost silent
 remotes.onFall = r => { const p = r.root.position; sfx('fall', spatial(p.x, p.y, p.z)); fx.dust(p); };
 const vm = new ViewModel(innerWidth / innerHeight);
@@ -75,7 +79,7 @@ const setPixels = () => renderer.setPixelRatio(touch.on && !autoLow ? Math.min(d
 const inMatch = () => S.ph === 'playing' && !!S.me && !!S.me.ig;
 const lockMouse = () => { if (touch.on) return fullScreen(); try { const p = renderer.domElement.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch {} }; // the browser may refuse; then "Click to play" stays
 
-function otherGun() { const id = have[curW.secondary ? 0 : 1]; return S.opt.mode === 'gun' || !id ? null : { name: weaponOf(id).name, pic: icons[id] }; } // the gun on my back
+function otherGun() { const id = have[curW.secondary ? 0 : 1]; return S.opt.mode === 'gun' || S.opt.mode === 'melee' || !id ? null : { name: weaponOf(id).name, pic: icons[id] }; } // the gun on my back
 function mapMiddle() { const a = map.min, b = map.max; return { x: (a[0] + b[0]) / 2, y: 2, z: (a[2] + b[2]) / 2, r: Math.min(b[0] - a[0], b[2] - a[2]) * 0.62 }; } // for the slow flight behind the menus
 const mapReady = () => !mapBusy && (!S.opt.map || S.opt.map === mapFile);
 async function useMap(file) { // the lobby picked another arena
@@ -97,7 +101,7 @@ $('leaveMatch').onclick = () => { // back to the lobby, still connected
 };
 function quit(text) { // back to the name screen
   if (net) net.close(); net = null; clock = null; stopReloadSounds(myId); $('status').textContent = text;
-  S.me = null; S.players = []; S.ph = 'lobby'; deadBy = ''; link = ''; mine.open = 0; settingsOpen = boardOpen = firing = alive = false; page = ''; pfx.clear(); remotes.apply([], null, 0); hud.setProtection(0); refreshUI();
+  S.me = null; S.players = []; S.ph = 'lobby'; deadBy = ''; link = ''; mine.open = 0; settingsOpen = boardOpen = firing = alive = false; page = ''; pfx.clear(); goals.clear(); remotes.apply([], null, 0); hud.setProtection(0); refreshUI();
 }
 function openPage(p) { // '' = back to where I was (in a match: play on)
   page = p; if (p && mouseLocked()) document.exitPointerLock(); if (!p && inMatch() && !settingsOpen) lockMouse(); refreshUI();
@@ -187,11 +191,12 @@ function renderSkins() { // the skin screen: mine is marked, characters of other
 function renderOptions() {
   const open = S.ph === 'lobby', o = S.opt, at = maps.find(m => m.file === o.map); $('matchRows').classList.toggle('locked', !open); $('openMatch').disabled = !open;
   $('switchTeam').style.display = solo() ? 'none' : ''; $('mapRow').style.display = maps.length > 1 ? '' : 'none'; // no teams in solo modes
-  $('sumMap').textContent = at ? at.name : ''; const sum = [CONFIG.modes[o.mode], o.time ? `${o.time} min` : 'No time limit', o.mode === 'gun' ? '' : `${o.score} kills`, o.bots ? `${CONFIG.bots.skills[o.skill].name} bots` : '', o.pw ? '' : 'No powers'].filter(Boolean); $('sumText').textContent = sum.join('  ·  ');
+  $('sumMap').textContent = at ? at.name : ''; const sum = [CONFIG.modes[o.mode], o.mode === 'bomb' ? '' : o.time ? `${o.time} min` : 'No time limit', o.mode === 'gun' ? '' : `${o.score} ${limitsOf(o.mode)[2].toLowerCase()}`, o.bots ? `${CONFIG.bots.skills[o.skill].name} bots` : '', o.pw ? '' : 'No powers'].filter(Boolean); $('sumText').textContent = sum.join('  ·  ');
+  $('modeText').textContent = CONFIG.modeText[o.mode]; $('scoreName').textContent = `${limitsOf(o.mode)[2]} to win`;
   const plain = l => l.map(v => [v, v || (l === CONFIG.bots.fill ? 'No bots' : 'No limit')]), B = CONFIG.bots;
-  for (const [id, key, list] of [['optMap', 'map', maps.map(m => [m.file, m.name])], ['optPw', 'pw', [[1, 'On'], [0, 'Off']]], ['optMode', 'mode', Object.entries(CONFIG.modes)], ['optTime', 'time', plain(CONFIG.match.timeMinutes)], ['optScore', 'score', plain(CONFIG.match.scoreLimits)], ['optBots', 'bots', plain(B.fill)], ['optSkill', 'skill', Object.entries(B.skills).map(([k, v]) => [k, v.name])]]) {
-    put($(id), () => list.map(([v, text]) => click(el('i', S.opt[key] === v ? 'on' : '', text), () => net && net.send({ t: 'opts', ...S.opt, [key]: v }))), S.opt[key] + '/' + list.length);
-    const off = (key === 'score' && S.opt.mode === 'gun') || (key === 'skill' && !S.opt.bots); $(id).style.opacity = off ? 0.35 : 1; // gun game always ends after the last gun
+  for (const [id, key, list] of [['optMap', 'map', maps.map(m => [m.file, m.name])], ['optPw', 'pw', [[1, 'On'], [0, 'Off']]], ['optMode', 'mode', Object.entries(CONFIG.modes)], ['optTime', 'time', plain(CONFIG.match.timeMinutes)], ['optScore', 'score', plain(limitsOf(o.mode)[0])], ['optBots', 'bots', plain(B.fill)], ['optSkill', 'skill', Object.entries(B.skills).map(([k, v]) => [k, v.name])]]) {
+    put($(id), () => list.map(([v, text]) => click(el('i', S.opt[key] === v ? 'on' : '', text), () => net && net.send({ t: 'opts', ...S.opt, [key]: v }))), S.opt[key] + '/' + list.map(l => l[0]));
+    const off = (key === 'score' && S.opt.mode === 'gun') || (key === 'time' && S.opt.mode === 'bomb') || (key === 'skill' && !S.opt.bots); $(id).style.opacity = off ? 0.35 : 1; // gun game always ends after the last gun
   }
 }
 function show(id) { for (const s of ['s-join', 's-lobby', 's-skins', 's-loadout', 's-match', 's-settings', 's-dead', 's-end', 's-play']) $(s).classList.toggle('show', s === id); }
@@ -231,6 +236,9 @@ function spatial(x, y, z) { // volume by distance + left/right pan relative to w
   const dx = x - camera.position.x, dz = z - camera.position.z, dist = Math.hypot(dx, y - camera.position.y, dz);
   return { dist, gain: Math.max(0.05, 1 / (1 + dist * 0.07)), pan: dist > 0.1 ? 0.9 * (dx * Math.cos(player.yaw) - dz * Math.sin(player.yaw)) / dist : 0 };
 }
+function batSwing(m) { // somebody else swings the bat, or mine hit
+  const at = m.id === myId ? {} : spatial(m.o[0], m.o[1], m.o[2]); if (m.id !== myId) sfx('swing', at); if (m.hit) sfx('thump', { ...at, delay: 0.09 });
+}
 function tracer(m) { // one line per pellet, from the real barrel tip; marks and dust where the bullets land
   const ends = m.ends || [m.end]; let solid = null; ends.forEach(e => { if (fx.impact(m.o, e, ends.length > 1)) solid = e; });
   if (solid) { const at = spatial(solid[0], solid[1], solid[2]); if (at.dist < 25) sfx('impact', { ...at, gain: at.gain * 0.35 }); }
@@ -245,6 +253,7 @@ function tracer(m) { // one line per pellet, from the real barrel tip; marks and
   setTimeout(() => { scene.remove(line); g.dispose(); mt.dispose(); }, 70);
 }
 function myShot() { // everything I see and hear when my gun fires
+  if (curW.melee) { vm.fire(); return sfx('swing'); }
   vm.fire(); player.kick(); sfx(shotSound(curW.id)); actionSound(curW.id); if (curW.semi) firing = false; // pistol: one shot per click
   const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion), eject = () => fx.casing(new THREE.Vector3(0.17, -0.11, -0.45).applyMatrix4(camera.matrixWorld), right, curW.id === 'shotgun', p => sfx('shell', { gain: 0.5, dist: p.distanceTo(camera.position) }));
   if (curW.id === 'shotgun') setTimeout(eject, 330); else if (curW.id === 'sniper') setTimeout(eject, 620); else eject();
@@ -268,6 +277,21 @@ function actionSound(id, opts = {}) { // pump or bolt after a shot
   if (id === 'shotgun') sfx('pump', { ...opts, delay: 0.28 }); else if (id === 'sniper') sfx('bolt', { ...opts, delay: 0.5 });
 }
 
+// ---------- modes with something to do ----------
+function goalNote(m) { // something happened to a flag, a place, a tag or the bomb. m.team = the team it is good for (drop, back: whose flag it is)
+  if (!S.me || !inMatch()) return; const us = m.team === S.me.team, me = m.id === myId, who = me ? 'You' : m.who, T = ['', 'Red', 'Blue'][m.team];
+  const [text, sound, voice] = {
+    zone: [`${T} has ${m.z}`, us ? 'flag' : 'lost', us ? `We have ${m.z}` : `We lost ${m.z}`],
+    take: [me ? 'You have the flag' : us ? `${who} has their flag` : `${who} has your flag`, us ? 'flag' : 'lost', us ? 'We have their flag' : 'They have our flag'],
+    drop: [us ? 'Your flag was dropped' : 'Their flag was dropped', us ? 'flag' : 'lost', ''], back: [us ? 'Your flag is home' : 'Their flag is home', us ? 'flag' : 'lost', ''],
+    cap: [`${T} scores`, us ? 'medal' : 'lost', us ? 'We score' : 'They score'],
+    tag: [me ? 'Tag taken' : '', me ? 'assist' : '', ''], deny: [me ? 'Tag saved' : '', me ? 'assist' : '', ''],
+    round: [us ? 'Plant the bomb' : 'Defend A and B', 'start', us ? 'Attack' : 'Defend'],
+    plant: [`Bomb at ${m.z}`, 'seen', 'The bomb is planted'], defuse: [`${T} stopped the bomb`, us ? 'medal' : 'lost', us ? 'Round won' : 'Round lost'],
+    boom: [`${T} wins the round`, us ? 'medal' : 'lost', us ? 'Round won' : 'Round lost'], wiped: [`${T} wins the round`, us ? 'medal' : 'lost', us ? 'Round won' : 'Round lost'], time: [`Time is up, ${T} wins the round`, us ? 'medal' : 'lost', us ? 'Round won' : 'Round lost'],
+  }[m.k] || []; if (text) hud.medal(text); if (sound) sfx(sound); if (voice) announce(voice);
+}
+
 // ---------- network messages ----------
 const onMsg = m => {
   if (m.t === 'link') { link = m.url; refreshUI(); }
@@ -275,6 +299,7 @@ const onMsg = m => {
   else if (m.t === 'pong') { const ms = performance.now() - m.c; rtt = rtt ? rtt + (ms - rtt) * 0.3 : ms; }
   else if (m.t === 'welcome') { myId = m.id; maps = m.maps || []; skins = m.skins || []; link = m.link || ''; rtt = late = 0; mine.open = 0; sendLoadout(); }
   else if (m.t === 'power') powerUsed(m);
+  else if (m.t === 'note') goalNote(m);
   else if (m.t === 'burst') { pfx.burst(m.k, m); sfx(m.k, spatial(m.x, m.y, m.z)); }
   else if (m.t === 'pw') { const t = performance.now(); pows = m.ks.map((k, i) => ({ k, ready: t + m.cd[i] })); }
   else if (m.t === 'scan') remotes.reveal(m.ids, m.ms);
@@ -288,7 +313,7 @@ const onMsg = m => {
     useMap(m.opt.map);
     if (m.ph !== 'playing') deadBy = '';
     remotes.apply(m.players, myId, myTeam(), m.n / 1000);
-    const clouds = pfx.zones.size; pfx.apply(m.zn); if (pfx.zones.size > clouds) { const z = m.zn.at(-1); if (z.k === 'smoke') sfx('smoke', spatial(z.x, z.y, z.z)); }
+    goals.apply(m.ph === 'playing' ? m.ob : null); const clouds = pfx.zones.size; pfx.apply(m.zn); if (pfx.zones.size > clouds) { const z = m.zn.at(-1); if (z.k === 'smoke') sfx('smoke', spatial(z.x, z.y, z.z)); }
     if (was === 'lobby' && m.ph === 'playing') told = {};
     if (was === 'playing' && m.ph === 'ended' && me) { const won = m.win === (solo() ? myId : me.team); sfx(!m.win || won ? 'win' : 'lose'); announce(!m.win ? 'Draw' : won ? 'Victory' : 'Defeat'); }
     alive = !!me && me.alive && m.ph === 'playing';
@@ -298,8 +323,8 @@ const onMsg = m => {
       const top = Math.max(0, ...m.players.filter(p => p.id !== myId).map(p => p.k)), sc = solo() ? [me ? me.k : 0, top] : m.sc; // solo modes: left = me, right = the best of the others
       hud.setScore(sc[0], sc[1], m.tl);
       const once = (k, text, sound) => { if (!told[k] && inMatch()) { told[k] = 1; sfx(sound); announce(text); hud.medal(text); } };
-      if (m.tl > 0 && m.tl < 60000 && m.opt.time > 1) once('minute', 'One minute left', 'minute');
-      if (Math.max(...sc) === m.lim - 1) once('point', 'Match point', 'minute');
+      if (m.tl > 0 && m.tl < 60000 && m.opt.time > 1 && m.opt.mode !== 'bomb') once('minute', 'One minute left', 'minute');
+      const last = m.opt.mode === 'dom' ? 10 : 1; if (m.lim > last && Math.max(...sc) >= m.lim - last && Math.max(...sc) < m.lim) once('point', 'Match point', 'minute');
       const sec = Math.ceil(m.tl / 1000); if (m.tl > 0 && sec <= 10 && told.sec !== sec) { told.sec = sec; sfx('tick'); }
     }
     if (m.ph !== was || performance.now() - lastUI > 200) { lastUI = performance.now(); refreshUI(); }
@@ -308,7 +333,8 @@ const onMsg = m => {
     const first = !inMatch(); have = [m.w, mySide]; S.ph = 'playing'; if (S.me) { S.me.ig = 1; S.me.alive = true; } // this message arrives just before the next snapshot
     curW = weaponOf(m.w); player.setWeapon(curW); vm.setWeapon(curW.id); showGun(false); hud.unblind(); player.spawn(m); if (first) page = ''; burstLeft = 0;
     needDraw = true; adsHeld = adsToggle = false; deadBy = ''; protUntil = performance.now() + m.prot * 1000; sfx('spawn');
-    if (first) { sfx('start'); announce(S.opt.mode === 'gun' ? 'Gun game' : solo() ? 'Everyone for themselves' : 'Fight'); }
+    if (first) { sfx('start'); announce({ gun: 'Gun game', ffa: 'Everyone for themselves', dom: 'Domination', ctf: 'Capture the flag', bomb: 'Bomb', kc: 'Kill confirmed', melee: 'Bats only' }[S.opt.mode] || 'Fight'); }
+    $('ammo').classList.toggle('bat', !!curW.melee);
     if (first && !locked()) { settingsOpen = false; lockMouse(); } // works if you clicked "ready" just now, otherwise "Click to play" appears
   }
   else if (m.t === 'weapon') { // the server put another gun into my hands
@@ -328,7 +354,8 @@ const onMsg = m => {
     }
   }
   else if (m.t === 'shotFired') {
-    if (m.id === myId) { tracer(m); if (mine.open > 0) mine.open--; else myShot(); }
+    if (m.melee) { batSwing(m); if (m.id !== myId) remotes.fired(m.id); else if (mine.open > 0) mine.open--; else myShot(); }
+    else if (m.id === myId) { tracer(m); if (mine.open > 0) mine.open--; else myShot(); }
     else { remotes.fired(m.id); tracer(m); const r = remotes.map.get(m.id), at = spatial(m.o[0], m.o[1], m.o[2]); sfx(shotSound(r ? r.wid : 'rifle'), at); if (r) actionSound(r.wid, at); }
   }
   else if (m.t === 'hit') {
@@ -350,8 +377,9 @@ const onMsg = m => {
   }
   else if (m.t === 'died') {
     player.die(); alive = false; sfx('death'); hud.unblind(); firing = false; adsHeld = adsToggle = false;
-    deadBy = m.by; $('deadBy').textContent = m.by; $('deadInfo').textContent = `${m.head ? 'Headshot' : 'Hit'} with the ${nameOfKill(m.w)}, ${m.hp} HP left`;
-    $('deadGuns').style.display = S.opt.mode === 'gun' ? 'none' : ''; deadUntil = performance.now() + m.respawnMs; refreshUI();
+    const wait = m.respawnMs < 0; // bomb: back in the next round
+    deadBy = m.by || '-'; $('deadTop').textContent = m.by ? 'Eliminated by' : 'You are in'; $('deadBy').textContent = m.by || 'Next round'; $('deadInfo').textContent = !m.by ? 'You start with the next round' : `${m.head ? 'Headshot' : 'Hit'} with the ${nameOfKill(m.w)}, ${m.hp} HP left`;
+    $('deadGuns').style.display = S.opt.mode === 'gun' || S.opt.mode === 'melee' ? 'none' : ''; deadUntil = wait ? Infinity : performance.now() + m.respawnMs; refreshUI();
   }
   else if (m.t === 'full' || m.t === 'closed') {
     quit(m.t === 'full' ? 'Server full (10 players max)' : 'Disconnected from the server');
@@ -446,9 +474,10 @@ let last = performance.now(), fogWas = 0;
   requestAnimationFrame(loop);
   const dt = Math.max(0, Math.min((t - last) / 1000, 0.05)); last = t;
   const live = alive && mapReady(), active = live && locked(), wasG = player.onGround, vy0 = player.vy;
-  player.adsWant = active && W.st !== 'reloading' && (touch.on || settings.toggleAds ? adsToggle : adsHeld);
+  player.adsWant = active && W.st !== 'reloading' && !curW.melee && (touch.on || settings.toggleAds ? adsToggle : adsHeld);
   const zoom = 1 + (curW.ads.fovMult - 1) * ease(player.adsAmt);
   if (live) { // also with the settings open: you stop, but you still fall and finish a slide
+    player.others = []; for (const r of remotes.map.values()) if (r.alive) player.others.push(r.root.position);
     if (!active) player.keys = {}; player.update(dt);
     const foes = []; if (active) for (const r of remotes.map.values()) if (r.alive && (!r.team || r.team !== S.me.team) && !r.protect && ![...pfx.zones.values()].some(z => z.k === 'smoke' && smokeBlocks(z, camera.position, { x: r.root.position.x, y: r.root.position.y + 1.2, z: r.root.position.z }))) foes.push({ x: r.root.position.x, y: r.root.position.y, z: r.root.position.z, sl: r.sl });
     if (active) aimAssist(player, foes, map, (touch.on ? settings.touchAssist : settings.aimAssist) / 100, zoom, firing || player.mouseT < 0.15 || (player.adsAmt > 0.5 && player.moving), dt);
@@ -475,7 +504,7 @@ let last = performance.now(), fogWas = 0;
     if (seen('s-loadout')) { if (slot < 2) showStage($('gunHold'), { gun: [myPick, mySide][slot] }, dt); }
     else if (me && (seen('s-skins') || seen('s-lobby'))) showStage($(seen('s-skins') ? 'skinHold' : 'lobbyHold'), { skin: me.sk, gun: myPick, team: myTeam() }, dt);
   }
-  remotes.update(dt, viewT / 1000); fx.update(dt); pfx.update(dt); const fog = alive ? pfx.inside(camera.position) : 0; if (fog !== fogWas) { fogWas = fog; $('smoked').style.opacity = fog; } world.follow(camera.position);
+  remotes.me = alive ? { x: player.pos.x, y: player.pos.y, z: player.pos.z, sl: player.sliding ? 1 : player.crouching ? 2 : 0 } : null; remotes.update(dt, viewT / 1000); fx.update(dt); pfx.update(dt); const fog = alive ? pfx.inside(camera.position) : 0; if (fog !== fogWas) { fogWas = fog; $('smoked').style.opacity = fog; } world.follow(camera.position);
   if (net) tryFire(t);
   sendTimer += dt;
   if (net && sendTimer > 0.05) { // report our position 20x per second
@@ -489,10 +518,13 @@ let last = performance.now(), fogWas = 0;
     hud.setSlide(player.slideReady, player.sliding ? 1 - player.slideT / SL.time : 1 - player.slideCd / SL.cooldown);
     pows.forEach((p, i) => { p.key = touch.on ? '' : keyName(settings.keys['power' + (i + 1)]); if (p.ready > 0 && t >= p.ready) { p.ready = 0; if (p.said) sfx('ready'); p.said = false; } else if (p.ready > t) p.said = true; });
     hud.setPowers(touch.on ? powerButtons : powBoxes, pows, t);
+    hud.setTask(...goals.task({ team: S.me ? S.me.team : 0, id: myId, x: player.pos.x, y: player.pos.y, z: player.pos.z }));
     if (touch.on) updateTouch(player.adsWant, otherGun());
     const hint = mapReady() ? '' : 'Loading the map'; if ($('hint').textContent !== hint) $('hint').textContent = hint;
-    vm.update(dt, { yaw: player.yaw, pitch: player.pitch, vy: player.vy, moving: player.moving, speed: player.speed, grounded: player.onGround, sliding: player.sliding, ads: player.adsAmt, scope: curW.scope });
-  } else if (deadBy) { const w = Math.ceil((deadUntil - t) / 1000), text = w > 0 ? 'Back in ' + w : touch.on ? '' : `Press ${keyName(settings.keys.jump)} to spawn`; $('spawnBtn').disabled = w > 0; if ($('deadTimer').textContent !== text) $('deadTimer').textContent = text; }
+    player.aim(dir); let free = curW.melee ? 9 : map.raycast(camera.position, dir, 1.2); if (!curW.melee) for (const r of remotes.map.values()) if (r.alive) { const p = r.root.position, h = Math.abs(p.x - player.pos.x) + Math.abs(p.z - player.pos.z) < 3 && rayPlayer(camera.position, dir, { x: p.x, y: p.y, z: p.z, sl: r.sl }); if (h) free = Math.min(free, h.t); }
+    vm.update(dt, { near: Math.max(0, Math.min(1, (1.05 - free) / 0.55)), yaw: player.yaw, pitch: player.pitch, vy: player.vy, moving: player.moving, speed: player.speed, grounded: player.onGround, sliding: player.sliding, ads: player.adsAmt, scope: curW.scope });
+  } else if (deadBy) { const w = Math.ceil((deadUntil - t) / 1000), text = w === Infinity ? 'Wait for the next round' : w > 0 ? 'Back in ' + w : touch.on ? '' : `Press ${keyName(settings.keys.jump)} to spawn`; $('spawnBtn').disabled = w > 0; if ($('deadTimer').textContent !== text) $('deadTimer').textContent = text; }
+  camera.updateMatrixWorld(); goals.update(dt, camera, vm.visible && !settingsOpen && !page && S.me ? { team: S.me.team, id: myId, x: player.pos.x, y: player.pos.y, z: player.pos.z } : null, innerWidth, innerHeight);
   const scoped = vm.visible && vm.scoped && !settingsOpen;
   $('scope').style.display = scoped ? 'block' : 'none';
   $('cross').style.display = active && player.adsAmt < 0.2 ? 'block' : 'none'; // the sights replace the crosshair when aiming

@@ -5,10 +5,10 @@ import { Nav, flight, flyPoint } from './nav.js';
 
 const P = CONFIG.player, RAD = Math.PI / 180, rnd = (a, b) => a + Math.random() * (b - a), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 // distance (m) each gun likes, and how often it fires one after the other at that distance
-const LIKES = { rifle: 14, smg: 8, shotgun: 4, sniper: 28, pistol: 10, ak: 14, burst: 17, heavy: 10, sawed: 3, dmr: 24, revolver: 11 };
+const LIKES = { rifle: 14, smg: 8, shotgun: 4, sniper: 28, pistol: 10, ak: 14, burst: 17, heavy: 10, sawed: 3, dmr: 24, revolver: 11, bat: 1.3 };
 
 export class Bots {
-  // game: { map, players (Map), isEnemy(a, b), fire(p, msg, now), reload(p, now), respawn(p), skill() }
+  // game: { map, players (Map), isEnemy(a, b), fire(p, msg, now), reload(p, now), respawn(p), skill(), goal(p) = where the game mode wants somebody }
   constructor(game) { this.G = game; this.navs = new Map(); }
   get nav() { const m = this.G.map(); let n = this.navs.get(m); if (!n) this.navs.set(m, n = new Nav(m)); return n; } // worked out once per map, the first time bots are used on it
   static brain() { return { path: null, step: 0, foe: null, sawAt: 0, nextLook: 0, err: { x: 0, y: 0 }, errAt: 0, burstEnd: 0, pauseEnd: 0, spawnWait: 0, side: 1, sideAt: 0, repath: 0, hunt: null, fly: null }; }
@@ -60,8 +60,8 @@ export class Bots {
       if (now > b.errAt) { b.errAt = now + rnd(250, 600); const e = K.error * RAD * (now - b.sawAt < 1500 ? 1.3 : 0.8); b.err = { x: rnd(-e, e), y: rnd(-e, e) * 0.6 }; }
       wantYaw = Math.atan2(-dx, -dz) + b.err.x; wantPitch = Math.atan2(dy, d) + b.err.y;
       const off = Math.hypot(wrap(wantYaw - p.yaw), wantPitch - p.pitch), size = Math.atan2(0.45, d);
-      p.ads = d > 9 && p.st !== 'reloading' ? 1 : 0;
-      if (now - b.sawAt > K.react * 1000 && off < size * 1.5 && p.st !== 'reloading' && now >= b.pauseEnd) {
+      p.ads = d > 9 && !W.melee && p.st !== 'reloading' ? 1 : 0;
+      if (now - b.sawAt > K.react * 1000 && off < size * 1.5 && p.st !== 'reloading' && now >= b.pauseEnd && (!W.melee || d < W.reach - 0.2)) {
         if (b.burstEnd < now) b.burstEnd = now + rnd(0.7, 1.3) * K.burst * 1000;
         const cp = Math.cos(p.pitch); this.G.fire(p, { ads: p.ads, dx: -Math.sin(p.yaw) * cp, dy: Math.sin(p.pitch), dz: -Math.cos(p.yaw) * cp }, now);
         if (W.semi) b.pauseEnd = now + rnd(180, 380); else if (now + 25 >= b.burstEnd) b.pauseEnd = now + rnd(180, 450);
@@ -70,7 +70,7 @@ export class Bots {
     } else {
       p.ads = 0; if (p.mag < W.mag * 0.5 && p.st === 'idle') this.G.reload(p, now);
     }
-    this.move(p, b, foe, W, dt, now);
+    this.move(p, b, foe, W, dt, now); if (!b.fly) this.apart(p, this.G.map());
     if (wantYaw === null && b.dir) wantYaw = Math.atan2(-b.dir.x, -b.dir.z);
     if (wantYaw !== null) { const m = K.turn * RAD * dt, y = wrap(wantYaw - p.yaw), q = wantPitch - p.pitch, k = Math.min(1, 9 * dt); p.yaw += Math.max(-m, Math.min(m, y * (foe ? 1 : k))); p.pitch += Math.max(-m, Math.min(m, q * (foe ? 1 : k))); }
   }
@@ -82,15 +82,22 @@ export class Bots {
       if (f.t >= f.T) { Object.assign(p, f.b); p.air = false; b.fly = null; } return;
     }
     let dx = 0, dz = 0, speed = P.walkSpeed * 0.88; const map = this.G.map();
-    if (foe) { // fight: step left and right, come closer or back off to the distance the gun likes
+    const fd = foe ? Math.hypot(foe.x - p.x, foe.z - p.z) : 0, busy = foe && (this.G.goal(p) || {}).busy, chase = foe && W.melee && (fd > 3 || Math.abs(foe.y - p.y) > 1); // chase: with the bat, run to the enemy on the real paths
+    if (busy !== b.busy) { b.busy = busy; b.path = null; }
+    if (foe && !busy && !chase) { // fight: step left and right, come closer or back off to the distance the gun likes
       const fx = foe.x - p.x, fz = foe.z - p.z, d = Math.hypot(fx, fz) || 1, like = LIKES[p.wid] || 12, go = d > like * 1.4 ? 0.9 : d < like * 0.45 ? -0.7 : 0;
-      dx = -fz / d * b.side + fx / d * go; dz = fx / d * b.side + fz / d * go; speed *= p.ads ? 0.6 : 0.85; b.path = null;
+      const s = b.side * (W.melee ? 0.25 : 1); dx = -fz / d * s + fx / d * go; dz = fx / d * s + fz / d * go; speed *= p.ads ? 0.6 : 0.85; b.path = null;
     } else {
+      if (now < b.wait && !foe) return;
       if (!b.path || b.step >= b.path.length || now > b.repath) { // choose where to go: the place an enemy was last seen, or towards the nearest enemy, or anywhere
-        let goal = -1; if (b.hunt) { goal = this.nav.nearest(b.hunt.x, b.hunt.z, b.hunt.y); b.hunt = null; }
+        let goal = -1; const g = this.G.goal(p), aim = g && (g.busy || Math.random() < 0.85);
+        if (chase) goal = this.nav.nearest(foe.x, foe.z, foe.y);
+        else if (aim) goal = this.nav.nearest(g.x + rnd(-g.r, g.r), g.z + rnd(-g.r, g.r), g.y);
+        else if (b.hunt) { goal = this.nav.nearest(b.hunt.x, b.hunt.z, b.hunt.y); b.hunt = null; }
         else if (Math.random() < 0.6) { let bd = 1e9; for (const q of this.G.players.values()) if (q.alive && this.G.isEnemy(p, q)) { const d = Math.hypot(q.x - p.x, q.z - p.z); if (d < bd) { bd = d; goal = this.nav.nearest(q.x + rnd(-6, 6), q.z + rnd(-6, 6), q.y); } } }
         b.path = this.nav.path(this.nav.nearest(p.x, p.z, p.y), goal >= 0 ? goal : Math.random() < 0.4 && this.nav.high.length ? this.nav.high[Math.floor(Math.random() * this.nav.high.length)] : this.nav.random()); b.step = 1; // no target: often a place with a view
-        if (!b.path) return; b.repath = now + (goal >= 0 ? rnd(5000, 9000) : Math.min(20000, b.path.length * 260)); // enough time to get there
+        if (!b.path) return; if (aim && !chase && b.path.length < 2) b.wait = now + rnd(300, 900); // already there
+        b.repath = now + (chase ? 700 : aim ? rnd(2500, 4000) : goal >= 0 ? rnd(5000, 9000) : Math.min(20000, b.path.length * 260)); // enough time to get there
       }
       const t = b.path[Math.min(b.step, b.path.length - 1)];
       if (t.vy !== undefined) { // over the edge, or up with the jump pad
@@ -109,4 +116,11 @@ export class Bots {
     b.stuck = 0; p.x = q.x; p.y = y; p.z = q.z; this.keep(p, b, now); b.dir = { x: dx, z: dz };
   }
   keep(p, b, now) { p.lastMove = now; p.air = false; }
+  apart(p, map) { // nobody stands inside somebody else (people push themselves away, see player.js)
+    for (const q of this.G.players.values()) {
+      if (q === p || !q.alive || Math.abs(q.y - p.y) > 1.5) continue; const dx = p.x - q.x, dz = p.z - q.z, l = Math.hypot(dx, dz), deep = P.personal - l; if (deep <= 0) continue;
+      const k = Math.min(deep, 0.06), a = l > 0.01 ? [dx / l, dz / l] : [Math.cos(p.id), Math.sin(p.id)], x = p.x + a[0] * k, z = p.z + a[1] * k, y = this.nav.floor(x, z, p.y + 1);
+      if (y !== null && Math.abs(y - p.y) <= P.stepUp && x > map.min[0] + 0.5 && x < map.max[0] - 0.5 && z > map.min[2] + 0.5 && z < map.max[2] - 0.5) { p.x = x; p.y = y; p.z = z; }
+    }
+  }
 }

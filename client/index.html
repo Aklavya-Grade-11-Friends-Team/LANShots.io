@@ -8,13 +8,14 @@
 <canvas id="cross" width="200" height="200"></canvas>
 <svg id="hit" width="48" height="48" viewBox="-24 -24 48 48"><g stroke="currentColor" stroke-width="3.5" stroke-linecap="round">
   <line x1="-15" y1="-15" x2="-6" y2="-6"/><line x1="15" y1="-15" x2="6" y2="-6"/><line x1="-15" y1="15" x2="-6" y2="6"/><line x1="15" y1="15" x2="6" y2="6"/></g></svg>
-<div id="nums"></div><div id="dmgs"></div><div id="vigLow"></div><div id="vigProt"></div><div id="smoked"></div><div id="blind"></div>
+<div id="marks" hidden></div><div id="nums"></div><div id="dmgs"></div><div id="vigLow"></div><div id="vigProt"></div><div id="smoked"></div><div id="blind"></div>
 
 <!-- everything in #ui is designed for 1280x720 and scaled to the window (main.js fitUI). data-ic="name" is filled with a drawing from icons.js -->
 <div id="ui">
   <div id="hud" class="b">
     <div class="top"><div class="s sl r" id="s1">0</div><div class="t" id="timer">-</div><div class="s sl bl" id="s2">0</div></div>
     <div class="feed" id="feed"></div>
+    <div id="task"><span class="f"></span><div><u></u></div></div>
     <div class="f" id="prot"></div><div class="f" id="spot">Enemies see you</div><div class="f" id="elim"></div><div class="f" id="medal"></div>
     <div class="hp"><div class="hpn"><span class="ic" data-ic="heal"></span><span class="f" id="hptext">100</span></div>
       <div class="seg10" id="hpseg"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
@@ -24,7 +25,7 @@
     <div class="hint" id="hint"></div>
   </div>
 
-  <div id="s-dead" class="b"><div class="mute">Eliminated by</div><div class="f" id="deadBy"></div><div class="mute" id="deadInfo"></div>
+  <div id="s-dead" class="b"><div class="mute" id="deadTop">Eliminated by</div><div class="f" id="deadBy"></div><div class="mute" id="deadInfo"></div>
     <div class="strip" id="deadGuns"></div>
     <div class="f" id="deadTimer"></div><button class="btn y tc" id="spawnBtn">Spawn</button>
     <div class="acts"><button class="btn" data-page="loadout">Loadout <kbd class="pc" id="deadKeys"></kbd></button><button class="btn tc" data-open="settings">Menu</button></div></div>
@@ -44,7 +45,7 @@
     <div class="lfoot"><button class="chip" data-page="skins" id="chipSkin"></button><button class="chip" data-page="loadout" id="chipGun"></button><div class="mute" id="readyText"></div><button class="btn y big" id="readyBtn">I'm ready</button></div></div>
 
   <div id="s-match" class="b page side"><div class="head"><div class="f">Match</div><button class="btn y" data-page="">Done</button></div>
-    <div id="matchRows"><div class="row" id="mapRow"><span>Map</span><div class="seg" id="optMap"></div></div><div class="row"><span>Mode</span><div class="seg" id="optMode"></div></div><div class="row"><span>Time (minutes)</span><div class="seg" id="optTime"></div></div><div class="row"><span>Kills to win</span><div class="seg" id="optScore"></div></div><div class="row"><span>Powers</span><div class="seg" id="optPw"></div></div><div class="row"><span>Fill teams with bots up to</span><div class="seg" id="optBots"></div></div><div class="row"><span>Bot skill</span><div class="seg" id="optSkill"></div></div></div></div>
+    <div id="matchRows"><div class="row" id="mapRow"><span>Map</span><div class="seg" id="optMap"></div></div><div class="row"><span>Mode</span><div class="seg two" id="optMode"></div></div><div class="mute" id="modeText"></div><div class="row"><span>Time (minutes)</span><div class="seg" id="optTime"></div></div><div class="row"><span id="scoreName">Kills to win</span><div class="seg" id="optScore"></div></div><div class="row"><span>Powers</span><div class="seg" id="optPw"></div></div><div class="row"><span>Fill teams with bots up to</span><div class="seg" id="optBots"></div></div><div class="row"><span>Bot skill</span><div class="seg" id="optSkill"></div></div></div></div>
 
   <div id="s-loadout" class="b page"><div class="head"><div class="f">Loadout</div><button class="btn y" data-page="">Done</button></div>
     <div class="ld"><div class="slots" id="slots"></div><div class="hold" id="gunHold"></div><div class="info" id="ldInfo"></div></div>

@@ -37,6 +37,10 @@ export function setScore(red, blue, timeLeftMs = -1) { // timeLeftMs -1 = no tim
   set($('s1'), red); set($('s2'), blue);
   const t = Math.ceil(timeLeftMs / 1000); set($('timer'), timeLeftMs < 0 ? '-' : Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'));
 }
+export function setTask(text, part) { // what to do now; part = 0..1 for the bar, -1 without a bar
+  const e = $('task'), on = !!text; if (e._on !== on) { e._on = on; e.classList.toggle('show', on); } if (!on) return;
+  set(e.children[0], text); const bar = part >= 0; e.children[1].style.display = bar ? '' : 'none'; if (bar) e.children[1].firstChild.style.width = Math.round(part * 100) + '%';
+}
 export function setSlide(ready, cooldownFrac) { // cooldownFrac 0..1 = how much of the energy is back. A full bar is hidden
   $('slideBar').style.opacity = ready ? 0 : 1; $('slideFill').style.width = (ready ? 100 : Math.max(0, Math.round(cooldownFrac * 100))) + '%';
 }

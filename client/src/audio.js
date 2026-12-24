@@ -80,6 +80,11 @@ const SOUNDS = {
   shot_sawed: (o, t) => { blast(o, t, { crack: 1300, body: 720, dur: 0.5, low: 32, lowDur: 0.32 }); noise(o, t + 0.03, 0.5, 'lowpass', 600, 0.7, 0.4, 160); },
   shot_dmr: (o, t) => { blast(o, t, { crack: 3100, body: 1200, dur: 0.36, low: 42, lowDur: 0.2, clack: 0.06 }); noise(o, t + 0.04, 0.5, 'lowpass', 1100, 0.7, 0.25, 250); },
   shot_revolver: (o, t) => { blast(o, t, { crack: 2200, body: 1050, dur: 0.3, low: 46, lowDur: 0.2 }); tone(o, t, 0.05, 900, 300, 0.2, 'square'); },
+  swing: (o, t) => { noise(o, t, 0.2, 'bandpass', 700 * vary(0.1), 1.2, 0.8, 2200); noise(o, t + 0.05, 0.12, 'highpass', 2500, 0.7, 0.15); },
+  thump: (o, t) => { noise(o, t, 0.09, 'lowpass', 900, 0.8, 1); tone(o, t, 0.16, 190 * vary(0.1), 60, 0.9); click(o, t, 1300, 0.4); },
+  flag: (o, t) => chime(o, t, [587, 784, 988], 0.08, 0.3, 0.26),
+  lost: (o, t) => chime(o, t, [494, 370], 0.13, 0.3, 0.26),
+  beep: (o, t) => tone(o, t, 0.08, 1760, 1760, 0.35, 'square'),
   dash: (o, t) => { noise(o, t, 0.32, 'bandpass', 500, 0.8, 0.9, 3200); tone(o, t, 0.22, 140, 420, 0.25, 'triangle'); },
   heal: (o, t) => chime(o, t, [392, 494, 587, 784], 0.09, 0.5, 0.22),
   throw: (o, t) => { noise(o, t, 0.16, 'bandpass', 700, 1, 0.5, 1900); click(o, t, 2100, 0.3); },
@@ -127,8 +132,8 @@ const SOUNDS = {
 // opts: { gain (0..1), pan (-1..1), delay (seconds), dist (metres) }
 export function sfx(name, opts = {}) {
   if (!ctx || !SOUNDS[name]) return;
-  const out = dest({ wet: WET[name], ...opts }), t = ctx.currentTime + (opts.delay || 0);
   const [like, rate] = files[name] ? [name, 1] : LIKE[name] || ['', 1], list = files[like];
+  const out = dest({ wet: (WET[name] || 0) * (list ? 0.35 : 1), ...opts }), t = ctx.currentTime + (opts.delay || 0); // recordings already have their own echo
   if (list) { const s = ctx.createBufferSource(); s.buffer = list[Math.floor(Math.random() * list.length)]; s.playbackRate.value = rate * vary(0.03); s.connect(out); s.start(t); } else SOUNDS[name](out, t);
   return out;
 }

@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { listSounds, listMaps, loadMap, readBuffer, skinProblem } from './assets.js';
+import { listSounds, listMaps, listSkins, loadMap, readBuffer, skinProblem } from './assets.js';
 import { parseGLB } from '../client/src/map.js';
 import { SKINS } from '../client/src/config.js';
 import { Nav } from './nav.js';
@@ -42,6 +42,11 @@ for (const f of fs.readdirSync(at('chars'))) {
   if (/\.png$/i.test(f)) continue; // picture for the lobby
   if (!/\.glb$/.test(f)) { fail(`${f}: only .glb characters are used`); continue; }
   try { const why = skinProblem(parseGLB(readBuffer(at('chars/' + f))).json); if (why) fail(`${f} ${why}`); else ok(f + (SKINS.includes(f.slice(0, -4)) ? '' : ' (new)')); } catch (e) { fail(`${f} cannot be read: ${e.message}`); }
+}
+if (!bad) { // Cloudflare cannot look into folders, so the always-online version gets lists of the files
+  const save = (f, s) => { let old = ''; try { old = fs.readFileSync(f, 'utf8'); } catch {} if (old.replace(/\r/g, '') !== s) { fs.writeFileSync(f, s); console.log('\n  Updated ' + path.relative(path.join(root, '..'), f) + ' (needed for the always-online version, push it too)'); } };
+  save(at('sounds/list.json'), JSON.stringify(listSounds(root)) + '\n');
+  save(path.join(root, '../cloud/lists.js'), `// Written by check-files.bat, do not change by hand\nexport const MAPS = ${JSON.stringify(listMaps(root))};\nexport const SKINS = ${JSON.stringify(listSkins(root, () => {}))};\n`);
 }
 console.log(`\n${bad ? bad + ' problem(s) found.' : 'Everything can be used.'}${warn ? ' ' + warn + ' note(s).' : ''}`);
 process.exit(bad ? 1 : 0);

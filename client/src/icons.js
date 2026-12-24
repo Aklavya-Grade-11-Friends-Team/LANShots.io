@@ -23,6 +23,8 @@ const DRAW = {
   link: `<path ${L} d="M10 14a4.500 4.500 0 0 0 6.400 0l3.200-3.200a4.500 4.500 0 0 0-6.400-6.400L12 5.600M14 10a4.500 4.500 0 0 0-6.400 0l-3.200 3.200a4.500 4.500 0 0 0 6.400 6.400l1.200-1.200"/>`,
   edit: `<path ${L} d="M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19z"/>`,
   check: `<path ${L} stroke-width="3.400" d="M4 12.500l5.500 5.500L20 6.500"/>`,
+  flag: `<path ${L} d="M5.500 22V3"/><path fill="currentColor" d="M7 3.500c4-2 7 2 13 0v10c-6 2-9-2-13 0z"/>`,
+  tag: '<path fill="currentColor" fill-rule="evenodd" d="M8 2h8a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V5a3 3 0 0 1 3-3zm4 2.500a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400zM8.500 11v2h7v-2zm0 4v2h7v-2z"/>',
   boom: `<circle cx="10.500" cy="14.500" r="7" fill="currentColor"/><path ${L} d="M15.500 9l2-2c1-1 2.500-.5 3 .8"/>`,
 };
 export const icon = id => `<svg viewBox="0 0 24 24" aria-hidden="true">${DRAW[id] || ''}</svg>`;

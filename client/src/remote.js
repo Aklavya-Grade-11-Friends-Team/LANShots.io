@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { Gun } from './guns.js';
 import { Rig, MODEL_SCALE } from './rig.js';
+import { rayPlayer } from './combat.js';
 
 const TAGCOL = ['#ffffff', '#ff8a8a', '#8ac0ff'];
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
@@ -26,7 +27,7 @@ const lerpA = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
 
 export class Remotes {
   // world = solid map (for falling bodies and guns). onStep(remote, quiet) is called for every footstep, onFall(remote) when a body lands
-  constructor(scene, world = null) { this.scene = scene; this.world = world; this.map = new Map(); this.clock = 0; this.onStep = this.onFall = () => {}; }
+  constructor(scene, world = null) { this.scene = scene; this.world = world; this.map = new Map(); this.me = null; this.clock = 0; this.onStep = this.onFall = () => {}; }
   // t = server time of this snapshot (seconds). myTeam 0 = everybody is an enemy (solo modes)
   apply(players, myId, myTeam, t = this.clock) {
     const seen = new Set();
@@ -157,13 +158,22 @@ export class Remotes {
     const face = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch * 0.8, r.yaw, 0, 'YXZ')).multiply(turn.setFromAxisAngle(Y, Math.PI));
     B.Head.parent.getWorldQuaternion(pq); B.Head.quaternion.copy(pq.invert().multiply(face)); B.Head.updateWorldMatrix(false, true);
 
-    // ---- 4. the gun: stock against the right shoulder, pointing exactly where the player aims; then both hands go onto it ----
+    // ---- 4. the gun: raised when a wall or another player is right in front, so that it never goes through them;
+    //         stock against the right shoulder, pointing exactly where the player aims; then both hands go onto it ----
     const aim = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, r.yaw, 0, 'YXZ')), g = r.gun.group, t = r.gun.tilt;
     if (rig.wide) for (const s of ['L', 'R']) shift(B['UpperArm' + s], new THREE.Vector3(rig.wide[s][0], rig.wide[s][1], -rig.wide[s][2]).applyAxisAngle(Y, r.yaw));
-    const H = r.gun.def.hold || [-0.07, -0.1, -0.25], at = B.UpperArmR.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(H[0] - 0.04 * r.ads, H[1] + 0.05 * r.ads - 0.03 * t, H[2] - (rig.wide ? rig.wide.gun : 0) + 0.05 * r.kick).applyQuaternion(aim));
-    g.position.copy(r.root.worldToLocal(at)); g.rotation.set(pitch + 0.07 * r.kick + 0.15 * t, 0, -0.35 * t, 'YXZ');
+    const H = r.gun.def.hold || [-0.07, -0.1, -0.25];
+    r.tuck = (r.tuck || 0) + (this.blocked(r, pitch, -H[2] - r.gun.muzzle.z + 0.12) - (r.tuck || 0)) * (1 - Math.exp(-16 * dt)); const u = r.tuck, sw = r.gun.batTurn();
+    const at = B.UpperArmR.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(H[0] - 0.04 * r.ads, H[1] + 0.05 * r.ads - 0.03 * t, H[2] - (rig.wide ? rig.wide.gun : 0) + 0.05 * r.kick + 0.1 * u).applyQuaternion(aim));
+    g.position.copy(r.root.worldToLocal(at)); g.rotation.set(pitch + (1.25 - Math.max(0, pitch)) * u + 0.07 * r.kick + 0.15 * t + sw.x, sw.y, -0.35 * t, 'YXZ');
     rig.holdGun(r.gun);
     r.lastGun = (r.lastGun || new THREE.Matrix4()).copy(g.matrixWorld);
+  }
+  blocked(r, pitch, need) { // 0 = free, 1 = something is so close that the gun does not fit. need = metres from the shoulder to the end of the barrel
+    if (r.gun.def.melee) return 0; const p = r.root.position, c = Math.cos(pitch), o = { x: p.x, y: p.y + 1.25 - 0.45 * r.crouch - 0.6 * r.slide, z: p.z }, d = { x: -Math.sin(r.yaw) * c, y: Math.sin(pitch), z: -Math.cos(r.yaw) * c };
+    let free = this.world ? this.world.raycast(o, d, need) : need; const hit = q => { const h = rayPlayer(o, d, q); if (h && h.t < free) free = h.t; };
+    for (const q of this.map.values()) if (q !== r && q.alive) hit({ x: q.root.position.x, y: q.root.position.y, z: q.root.position.z, sl: q.sl });
+    if (this.me) hit(this.me); return Math.max(0, Math.min(1, (need - free) / 0.45));
   }
   dropGun(r, dt) { // the gun leaves the hand, falls and ends up lying flat on the floor
     const g = r.gun.group;
