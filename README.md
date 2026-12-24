@@ -40,3 +40,10 @@ Names: shot (rifle), shot_smg, shot_shotgun, shot_sniper, shot_pistol, shot_ak, 
 
 Hard-refresh the browser (Ctrl+Shift+R) after updating files.
 `server/vendor/ws` is the bundled ws library (no npm install needed).
+Next Thing
+Dom
+CTF
+Bomb squad 
+kill confirm
+melee only
+guns clip through players
