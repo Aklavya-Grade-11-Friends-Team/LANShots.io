@@ -18,7 +18,7 @@ const PORT = process.env.PORT || 3000;
 const MAX_PLAYERS = 10;
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2',
   '.glb': 'model/gltf-binary', '.png': 'image/png', '.jpg': 'image/jpeg',
-  '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg' };
+  '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg', '.wav': 'audio/wav' };
 
 const packed = new Map(); // file -> { tag, data }: compressed copies (models become half as big), so that friends at home load faster
 function pack(file, tag, data, done) {

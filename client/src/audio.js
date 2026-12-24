@@ -1,5 +1,5 @@
 // All sounds are made with WebAudio (no files, works offline).
-// REAL SOUND FILES: put <name>.ogg or .mp3 into client/assets/sounds/. The file then replaces the generated sound with the same name (names: see
+// REAL SOUND FILES: put <name>.ogg, .mp3 or .wav into client/assets/sounds/. The file then replaces the generated sound with the same name (names: see
 // SOUNDS below). step_1.ogg, step_2.ogg ... = several versions, a random one is played each time.
 let ctx = null, master = null, noiseBuf = null, volume = 0.6, room = null, drive = null;
 const files = {}; // name -> [AudioBuffer, ...]
@@ -112,6 +112,7 @@ const SOUNDS = {
   magout: (o, t) => { click(o, t, 1500, 0.5); tone(o, t + 0.02, 0.1, 300, 120, 0.2); },
   magin: (o, t) => { tone(o, t, 0.1, 240, 100, 0.5); click(o, t + 0.02, 1100, 0.6); },
   bolt: (o, t) => { click(o, t, 900, 0.6); click(o, t + 0.1, 1700, 0.6); },
+  pump: (o, t) => { click(o, t, 900, 0.6); click(o, t + 0.1, 1700, 0.6); }, // shotgun, after each shot
   hit: (o, t) => { tone(o, t, 0.05, 1500, 1400, 0.4, 'triangle'); noise(o, t, 0.03, 'bandpass', 2600, 1.5, 0.35); },
   headshot: (o, t) => { tone(o, t, 0.22, 2350, 2320, 0.38, 'triangle'); tone(o, t, 0.16, 3525, 3500, 0.2); noise(o, t, 0.03, 'highpass', 4000, 1, 0.4); },
   kill: (o, t) => { tone(o, t, 0.1, 880, 860, 0.5, 'triangle'); tone(o, t + 0.09, 0.25, 1320, 1300, 0.5, 'triangle'); tone(o, t, 0.16, 120, 45, 0.6); },

@@ -24,12 +24,12 @@ The link does not open ("site can't be reached")? The window must still be open,
 - Slow PC? Settings > Video, sound > Shadows > Off. (Auto does this by itself.)
 
 ## Adding real sounds
-1. Copy the files into `client/assets/sounds/`, named after the sound they replace, `.ogg` or `.mp3`.
+1. Copy the files into `client/assets/sounds/`, named after the sound they replace, `.ogg`, `.mp3` or `.wav` (`.wav` files are big: only for short sounds).
 2. Hard-refresh the browser. Every sound without a file keeps its generated sound.
 
 Several versions of one sound: `step_1.ogg`, `step_2.ogg`, ... A random one is played each time.
 
-Names: shot (rifle), shot_smg, shot_shotgun, shot_sniper, shot_pistol, shot_ak, shot_burst, shot_heavy, shot_sawed, shot_dmr, shot_revolver (these six use the file of a similar gun if they have none), dash, heal, throw, smoke, flash, ring, boom, scan, seen, shield, ready, ui, whizz, impact, shell, switch, magout, magin, bolt, dry, ads, step, land, slide, pad, hit, headshot, kill, medal, assist, hurt, heart, death, fall, spawn, tick, minute, start, win, lose, levelup.
+Names: shot (rifle), shot_smg, shot_shotgun, shot_sniper, shot_pistol, shot_ak, shot_burst, shot_heavy, shot_sawed, shot_dmr, shot_revolver (these six use the file of a similar gun if they have none), dash, heal, throw, smoke, flash, ring, boom, scan, seen, shield, ready, ui, whizz, impact, shell, switch, magout, magin, bolt, pump (shotgun), dry, ads, step, land, slide, pad, hit, headshot, kill, medal, assist, hurt, heart, death, fall, spawn, tick, minute, start, win, lose, levelup.
 
 ## Adding maps and characters
 - Maps: copy `.glb` files into `client/assets/maps/` and restart the server. It then appears under "Change match" (the name is the file name). 1 unit = 1 m, floor at height 0, teams start at the two ends of the Z axis. Objects whose name starts with "jump pad" launch players. `client/assets/map.glb` stays the first map ("Arena").

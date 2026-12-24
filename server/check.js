@@ -14,12 +14,12 @@ const others = (dir, ext) => { try { return fs.readdirSync(at(dir)).filter(f => 
 console.log('\nSOUNDS (client/assets/sounds)');
 const code = fs.readFileSync(path.join(root, 'src/audio.js'), 'utf8'), names = [...code.slice(code.indexOf('const SOUNDS = {')).matchAll(/^ {2}(\w+): \(o, t\)/gm)].map(m => m[1]), have = new Set();
 for (const f of listSounds(root)) {
-  const id = f.replace(/\.\w+$/, '').replace(/_\d+$/, ''), b = fs.readFileSync(at('sounds/' + f)), head = b.toString('latin1', 0, 4), real = head === 'OggS' ? 'ogg' : head.startsWith('ID3') || (b[0] === 255 && (b[1] & 224) === 224) ? 'mp3' : '';
+  const id = f.replace(/\.\w+$/, '').replace(/_\d+$/, ''), b = fs.readFileSync(at('sounds/' + f)), head = b.toString('latin1', 0, 4), real = head === 'OggS' ? 'ogg' : head === 'RIFF' ? 'wav' : head.startsWith('ID3') || (b[0] === 255 && (b[1] & 224) === 224) ? 'mp3' : '';
   if (!names.includes(id)) fail(`${f}: there is no sound called "${id}"`);
-  else if (!real) fail(`${f}: this is not really an .ogg or .mp3 file`);
+  else if (!real) fail(`${f}: this is not really an .ogg, .mp3 or .wav file`);
   else { have.add(id); ok(f); if (b.length > 600e3) note(`${f}: ${(b.length / 1e6).toFixed(1)} MB is a lot for a short sound`); }
 }
-for (const f of others('sounds', /\.(ogg|mp3)$/i)) fail(`${f}: only .ogg and .mp3 are used`);
+for (const f of others('sounds', /\.(ogg|mp3|wav)$/i)) fail(`${f}: only .ogg, .mp3 and .wav are used`);
 console.log(`  ${have.size} of ${names.length} sounds are real files. Still generated: ${names.filter(n => !have.has(n)).join(', ') || 'none'}`);
 
 console.log('\nMAPS (client/assets/map.glb and client/assets/maps)');

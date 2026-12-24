@@ -6,7 +6,7 @@ import { SKINS } from '../client/src/config.js';
 
 const files = (dir, ext) => { try { return fs.readdirSync(dir).filter(f => ext.test(f)).sort(); } catch { return []; } };
 export const readBuffer = file => { const b = fs.readFileSync(file); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); };
-export const listSounds = root => files(path.join(root, 'assets/sounds'), /\.(ogg|mp3)$/i);
+export const listSounds = root => files(path.join(root, 'assets/sounds'), /\.(ogg|mp3|wav)$/i);
 
 // assets/map.glb is the first map; every .glb in assets/maps/ is one more. The name in the lobby is the file name ("old_town.glb" -> "Old town").
 const title = f => { const s = f.replace(/\.glb$/i, '').replace(/[_-]+/g, ' ').trim(); return s.charAt(0).toUpperCase() + s.slice(1); };

@@ -254,7 +254,7 @@ function powerUsed(m) { // somebody (maybe me) used a power
   else if (m.k === 'heal') for (const id of m.ids || []) { const q = id === myId ? player.pos : remotes.map.get(id) && remotes.map.get(id).root.position; if (q) { pfx.wave(q, 1.6, 0x50ff90, 0.9); fx.burst(new THREE.Vector3(q.x, q.y + 0.6, q.z), new THREE.Vector3(0, 1, 0), 10, 0x50ff90, 1.8, 0.05, 0.9); } }
 }
 function actionSound(id, opts = {}) { // pump or bolt after a shot
-  if (id === 'shotgun') sfx('bolt', { ...opts, delay: 0.28 }); else if (id === 'sniper') sfx('bolt', { ...opts, delay: 0.5 });
+  if (id === 'shotgun') sfx('pump', { ...opts, delay: 0.28 }); else if (id === 'sniper') sfx('bolt', { ...opts, delay: 0.5 });
 }
 
 // ---------- network messages ----------

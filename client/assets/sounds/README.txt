@@ -1,1 +1,5 @@
-Copy .ogg or .mp3 files here, named after the sound they replace (see lan-fps/README.md).
+Copy .ogg, .mp3 or .wav files here, named after the sound they replace (see README.md of the game).
+
+
+Credits
+magin, magout, bolt, pump: cut from "Gun reload sounds" by SpringySpringo, CC0, https://opengameart.org/content/gun-reload-sounds
