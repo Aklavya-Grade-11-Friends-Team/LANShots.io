@@ -21,6 +21,10 @@ The game can also run on Cloudflare (free plan). The address then stays the same
 
 Good to know: the free plan is enough for about 25 hours of play per day, added up over all players. When it is used up, the online game stops until 00:00 UTC. Anyone with the address can join. Run `check-files.bat` before pushing new maps, characters or sounds: it also writes the lists (`cloud/lists.js`, `client/assets/sounds/list.json`) that the online version needs.
 
+If the repository belongs to a GitHub organisation that you do not own: fork it to your own account and connect the fork. After each new version, open the fork on GitHub and click "Sync fork" > "Update branch"; Cloudflare then updates the game.
+
+If the new address refuses a secure connection for hours: Workers & Pages > "Your subdomain" > Change, and choose another name. That made Cloudflare issue the certificate at once.
+
 ## LAN server without starting it by hand
 Run `start-with-windows.bat` once on the PC that hosts: the server then starts by itself after every log-in. Run it again to switch that off. The PC must be on; a LAN game always needs one PC in the same network.
 
