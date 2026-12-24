@@ -163,8 +163,8 @@ export class Remotes {
     const aim = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, r.yaw, 0, 'YXZ')), g = r.gun.group, t = r.gun.tilt;
     if (rig.wide) for (const s of ['L', 'R']) shift(B['UpperArm' + s], new THREE.Vector3(rig.wide[s][0], rig.wide[s][1], -rig.wide[s][2]).applyAxisAngle(Y, r.yaw));
     const H = r.gun.def.hold || [-0.07, -0.1, -0.25];
-    r.tuck = (r.tuck || 0) + (this.blocked(r, pitch, -H[2] - r.gun.muzzle.z + 0.12) - (r.tuck || 0)) * (1 - Math.exp(-16 * dt)); const u = r.tuck, sw = r.gun.batTurn();
-    const at = B.UpperArmR.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(H[0] - 0.04 * r.ads, H[1] + 0.05 * r.ads - 0.03 * t, H[2] - (rig.wide ? rig.wide.gun : 0) + 0.05 * r.kick + 0.1 * u).applyQuaternion(aim));
+    r.tuck = (r.tuck || 0) + (this.blocked(r, pitch, -H[2] - r.gun.muzzle.z + 0.12) - (r.tuck || 0)) * (1 - Math.exp(-16 * dt)); const u = r.tuck, sw = r.gun.meleeTurn();
+    const at = B.UpperArmR.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(H[0] - 0.04 * r.ads, H[1] + 0.05 * r.ads - 0.03 * t, H[2] - (rig.wide ? rig.wide.gun : 0) + 0.05 * r.kick + 0.1 * u - sw.z).applyQuaternion(aim));
     g.position.copy(r.root.worldToLocal(at)); g.rotation.set(pitch + (1.25 - Math.max(0, pitch)) * u + 0.07 * r.kick + 0.15 * t + sw.x, sw.y, -0.35 * t, 'YXZ');
     rig.holdGun(r.gun);
     r.lastGun = (r.lastGun || new THREE.Matrix4()).copy(g.matrixWorld);

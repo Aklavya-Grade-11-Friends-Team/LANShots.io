@@ -34,19 +34,36 @@ const GUNS = {
     parts: { drum: [0.1, 0.56, -0.8, -0.35] }, travel: 0, drum: [0, 0.35, -0.57] },
 };
 const models = {};
-// The bat (melee only) has no file: it is a turned piece of wood, drawn here. It points up and a little forward.
-function makeBat() {
-  const tilt = -0.55, turn = pts => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 12).rotateX(tilt), mat = (color) => new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide });
-  const wood = turn([[0.016, 0.1], [0.018, 0.2], [0.027, 0.38], [0.036, 0.52], [0.038, 0.68], [0.032, 0.73], [0, 0.745]]), tape = turn([[0, -0.155], [0.026, -0.15], [0.026, -0.13], [0.0165, -0.115], [0.0165, 0.1]]);
-  GUNS.bat = { scale: 1, grip: [0, 0, 0], fore: [0, -0.075, 0.046], muzzle: [0, 0.63, -0.39], sight: [0, 0.2, 0], eyeDist: 0.4, action: 'none', melee: true, twoHand: true, hold: [-0.12, -0.05, -0.36], parts: {}, travel: 0 };
-  models.bat = [{ name: 'body', g: wood, mat: mat(0xd9a25a) }, { name: 'body', g: tape, mat: mat(0x2b2f3a) }];
+// Melee weapons stand upright in the hand and lean forward by `tilt`. up = direction of the blade in the model, edge = its sharp side,
+// at = where the hand is (along up, model units). long = both hands on the handle, otherwise the left hand is free.
+const LEAN = -0.55, KNIFE = -1.0;
+const upright = (up, edge) => { const u = new THREE.Vector3(...up), z = new THREE.Vector3(...edge).negate(); return new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(u, z), u, z).transpose(); };
+const meleeDef = (o) => ({ scale: 1, parts: {}, travel: 0, action: 'none', melee: true, twoHand: true, grip: [0, o.at || 0, 0], muzzle: [0, 0.6, -0.35], sight: [0, 0.2, 0], eyeDist: 0.4, tilt: LEAN, move: 'swing',
+  fore: o.short ? [-0.24, -0.02, 0.02] : [0, -0.075, 0.046], hold: o.short ? [-0.08, -0.12, -0.38] : [-0.12, -0.05, -0.36], ...o, ...(o.short ? { tilt: KNIFE, move: 'stab' } : {}) });
+Object.assign(GUNS, {
+  katana: meleeDef({ file: 'katana', scale: 0.6, turn: upright([0, 0, -1], [-1, 0, 0]), at: -0.06 }),
+  axe: meleeDef({ file: 'axe', scale: 0.68, turn: upright([0, 0, -1], [1, 0, 0]), at: -0.78, move: 'chop' }),
+  hammer: meleeDef({ file: 'hammer', scale: 0.52, turn: upright([0, 0, -1], [1, 0, 0]), at: -1.35, move: 'chop' }),
+  crowbar: meleeDef({ file: 'crowbar', scale: 0.52, turn: upright([0, 0, -1], [1, 0, 0]), at: -0.62, color: 0xb8322c }),
+  bayonet: meleeDef({ file: 'bayonet', scale: 0.38, turn: upright([1, 0, 0], [0, -1, 0]), at: 0.02, short: true }),
+});
+// The bat and the kunai have no file, they are drawn here.
+function drawMelee() {
+  const lathe = (pts, n = 12) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), n), mat = color => new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide });
+  const add = (id, def, list) => { GUNS[id] = def; models[id] = list.map(([g, color]) => ({ name: 'body', g: g.rotateX(def.tilt), mat: mat(color) })); };
+  add('bat', meleeDef({}), [[lathe([[0.016, 0.1], [0.018, 0.2], [0.027, 0.38], [0.036, 0.52], [0.038, 0.68], [0.032, 0.73], [0, 0.745]]), 0xd9a25a], [lathe([[0, -0.155], [0.026, -0.15], [0.026, -0.13], [0.0165, -0.115], [0.0165, 0.1]]), 0x2b2f3a]]);
+  const tip = [0, 0.3, 0], end = [0, 0.062, 0], W = 0.036, T = 0.009, Y = 0.125, s = [[0, Y, -W], [T, Y, 0], [0, Y, W], [-T, Y, 0]], v = []; // kunai blade: a flat diamond with a ridge
+  for (let k = 0; k < 4; k++) { const p = s[k], q = s[(k + 1) % 4]; v.push(...tip, ...p, ...q, ...end, ...q, ...p); }
+  const blade = new THREE.BufferGeometry(); blade.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); blade.computeVertexNormals();
+  const wrap = [[0, -0.062]]; for (let k = 0; k <= 9; k++) wrap.push([k % 2 ? 0.0145 : 0.0115, -0.06 + k * 0.0145]); wrap.push([0.0105, 0.078], [0, 0.079]); // leather, wound around the handle
+  add('kunai', meleeDef({ short: true }), [[blade, 0xb9c2d0], [lathe(wrap, 10), 0x6e4527], [new THREE.TorusGeometry(0.0235, 0.0052, 8, 20).rotateY(Math.PI / 2).translate(0, -0.088, 0), 0xb9c2d0]]);
 }
-export const loadGuns = () => (makeBat(), Promise.all(Object.entries(GUNS).filter(([, def]) => def.file).map(async ([id, def]) => { models[id] = split((await loadGLB(new URL(`../assets/guns/${def.file}.glb`, import.meta.url).href)).scene, def); })));
+export const loadGuns = () => (drawMelee(), Promise.all(Object.entries(GUNS).filter(([, def]) => def.file).map(async ([id, def]) => { models[id] = split((await loadGLB(new URL(`../assets/guns/${def.file}.glb`, import.meta.url).href)).scene, def); })));
 
 // Low-poly guns are one mesh made of many separate pieces. Find the pieces (triangles that share corners) and sort them into parts.
 function split(scene, def) {
   scene.updateMatrixWorld(true);
-  const turn = new THREE.Matrix4().makeRotationY(def.yaw), prims = [], parent = [], at = new Map(), v = new THREE.Vector3();
+  const turn = def.turn || new THREE.Matrix4().makeRotationY(def.yaw), prims = [], parent = [], at = new Map(), v = new THREE.Vector3();
   const find = i => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
   scene.traverse(o => {
     if (!o.isMesh) return;
@@ -73,8 +90,8 @@ function split(scene, def) {
     for (let t = 0; t < p.idx.length / 3; t++) (lists[partOf(find(p.base + t))] ||= []).push(p.idx[t * 3], p.idx[t * 3 + 1], p.idx[t * 3 + 2]);
     for (const [name, list] of Object.entries(lists)) {
       if (name === 'hidden') continue; // pieces of the model we do not want (the legs under the marksman rifle)
-      const g = p.g.clone(); g.setIndex(list); g.translate(-def.grip[0], -def.grip[1], -def.grip[2]); g.scale(def.scale, def.scale, def.scale);
-      out.push({ name, g, mat: p.mat });
+      const g = p.g.clone(); g.setIndex(list); g.translate(-def.grip[0], -def.grip[1], -def.grip[2]); g.scale(def.scale, def.scale, def.scale); if (def.melee) g.rotateX(def.tilt);
+      if (def.color) p.mat.color.setHex(def.color); out.push({ name, g, mat: p.mat });
     }
   }
   return out;
@@ -84,6 +101,7 @@ const ease = x => x * x * (3 - 2 * x), clamp01 = x => Math.max(0, Math.min(1, x)
 const ramp = (p, a, b) => ease(clamp01((p - a) / (b - a)));   // 0 before a, smooth to 1 at b
 const pulse = (p, a, b) => p <= a || p >= b ? 0 : Math.sin((p - a) / (b - a) * Math.PI); // 0 -> 1 -> 0 between a and b
 
+export const lieFlat = id => GUNS[id] && GUNS[id].melee ? -Math.PI / 2 - GUNS[id].tilt : 0; // turn that lays a melee weapon down like a gun
 export class Gun {
   constructor(id) {
     this.id = models[id] ? id : 'rifle';
@@ -93,7 +111,7 @@ export class Gun {
       if (!this.parts[name]) { this.parts[name] = new THREE.Group(); this.group.add(this.parts[name]); }
       this.parts[name].add(new THREE.Mesh(g, mat));
     }
-    this.fore = m(def.fore); this.muzzle = m(def.muzzle); this.sight = m(def.sight);
+    const at = a => def.melee ? new THREE.Vector3(...a) : m(a); this.fore = at(def.fore); this.muzzle = at(def.muzzle); this.sight = at(def.sight);
     if (def.parts.mag) this.magAt = m([0, def.parts.mag[0] * 0.75 + def.parts.mag[1] * 0.25, (def.parts.mag[2] + def.parts.mag[3]) / 2]); // where a hand grabs the magazine
     if (def.magBox) {
       const [c, s] = def.magBox, box = new THREE.Mesh(new THREE.BoxGeometry(...s.map(x => x * def.scale)), new THREE.MeshLambertMaterial({ color: 0x23262d }));
@@ -114,7 +132,7 @@ export class Gun {
     this.flash = new THREE.Group();
     for (const r of [0, Math.PI / 4]) { const q = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.2), fm); q.rotation.z = r; this.flash.add(q); }
     const side = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.1), fm); side.rotation.y = Math.PI / 2; side.position.z = -0.1; this.flash.add(side);
-    this.flash.position.copy(this.muzzle); this.flash.visible = false; this.group.add(this.flash);
+    this.flash.position.copy(this.muzzle); if (def.melee) { this.flash.position.set(0, 0, 0); this.flash.scale.setScalar(0); } this.flash.visible = false; this.group.add(this.flash);
     this.flashT = 0; this.shotT = 99; this.reload = null; this.tilt = 0;
     this.left = this.fore.clone();         // where the left palm is right now (gun space)
     this.right = new THREE.Vector3();      // where the right palm is right now
@@ -122,8 +140,11 @@ export class Gun {
     this.rightOnBolt = 0;
   }
   fire(flashScale = 1) { this.shotT = 0; if (this.def.melee) return; if (this.drumAt) this.drumTurn += Math.PI / 3; this.flashT = 0.05; this.flash.rotation.z = Math.random() * 6.28; this.flash.scale.setScalar((0.8 + Math.random() * 0.5) * flashScale); }
-  batTurn() { // the bat: back over the shoulder, then through (turns of the whole thing)
-    if (!this.def.melee || this.shotT > 0.45) return { x: 0, y: 0 }; const p = this.shotT / 0.45, wind = pulse(p, 0, 0.3), hit = pulseHold(p, 0.15, 0.4, 0.55, 1); return { x: 0.35 * wind - 1.25 * hit, y: -0.35 * wind + 0.75 * hit };
+  meleeTurn() { // the melee weapon goes back, then through: x, y = turns of the whole thing, z = metres forward
+    const none = { x: 0, y: 0, z: 0 }, move = this.def.move, dur = { swing: 0.42, chop: 0.62, stab: 0.26 }[move]; if (!this.def.melee || this.shotT > dur) return none; const p = this.shotT / dur;
+    if (move === 'stab') { const hit = pulseHold(p, 0.05, 0.35, 0.45, 1); return { x: -0.42 * hit, y: 0.12 * hit, z: 0.3 * hit }; }
+    if (move === 'chop') { const wind = pulse(p, 0, 0.4), hit = pulseHold(p, 0.25, 0.48, 0.6, 1); return { x: 0.75 * wind - 1.45 * hit, y: 0.25 * hit, z: 0.1 * hit }; }
+    const wind = pulse(p, 0, 0.3), hit = pulseHold(p, 0.15, 0.4, 0.55, 1); return { x: 0.35 * wind - 1.25 * hit, y: -0.35 * wind + 0.75 * hit, z: 0.12 * hit };
   }
   startReload(dur) { this.reload = { t: 0, dur }; this.shotT = 99; }
   stopReload() { this.reload = null; }
@@ -175,10 +196,11 @@ export class Gun {
 // Side view of every gun, drawn once at the start: white for the kill feed and the HUD, light and shaded for the menus. Returns { white: { rifle: 'data:image/png...', ... }, shaded: { ... } }
 export function gunIcons() {
   const R = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }), out = { white: {}, shaded: {} }, white = new THREE.MeshBasicMaterial({ color: 0xffffff }), box = new THREE.Box3();
-  const light = new Map(), pale = m => { if (!light.has(m)) light.set(m, new THREE.MeshLambertMaterial({ color: (m.color || new THREE.Color(1, 1, 1)).clone().lerp(new THREE.Color(1, 1, 1), 0.45) })); return light.get(m); }; // the real guns are nearly black: too dark for a dark menu
+  const light = new Map(), pale = (m, k = 0.45) => { if (!light.has(m)) light.set(m, new THREE.MeshLambertMaterial({ color: (m.color || new THREE.Color(1, 1, 1)).clone().lerp(new THREE.Color(1, 1, 1), k) })); return light.get(m); }; // the real guns are nearly black: too dark for a dark menu
   for (const style in out) for (const id in models) {
+    const lie = GUNS[id].melee ? new THREE.Matrix4().makeRotationX(-Math.PI / 2 - GUNS[id].tilt) : null; // melee weapons lie flat in the pictures
     const s = new THREE.Scene(); s.add(new THREE.HemisphereLight(0xffffff, 0x7080b0, 2)); const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(3, 4, 1); s.add(sun);
-    box.makeEmpty(); for (const { g, mat } of models[id]) { s.add(new THREE.Mesh(g, style === 'white' ? white : pale(mat))); g.computeBoundingBox(); box.union(g.boundingBox); }
+    box.makeEmpty(); for (let { g, mat } of models[id]) { if (lie) g = g.clone().applyMatrix4(lie); s.add(new THREE.Mesh(g, style === 'white' ? white : pale(mat, lie ? 0.12 : 0.45))); g.computeBoundingBox(); box.union(g.boundingBox); }
     const w = box.max.z - box.min.z, h = box.max.y - box.min.y, H = 120, W = Math.round(H * w / h), cam = new THREE.OrthographicCamera(-w / 2, w / 2, h / 2, -h / 2, 0.01, 10);
     cam.position.set(5, (box.max.y + box.min.y) / 2, (box.max.z + box.min.z) / 2); cam.lookAt(0, cam.position.y, cam.position.z);
     R.setSize(W, H, false); R.render(s, cam); out[style][id] = R.domElement.toDataURL();

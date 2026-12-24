@@ -1,11 +1,11 @@
 // Computer players. A bot is a normal player inside the server without a browser: it uses the same guns, damage and rules as everybody else.
 // Every tick: look for a visible enemy -> turn towards it (with aim errors) -> shoot in bursts; otherwise walk along a path.
-import { CONFIG, WEAPON_IDS, POWER_IDS, weaponOf } from '../client/src/config.js';
+import { CONFIG, WEAPON_IDS, MELEE_IDS, POWER_IDS, weaponOf } from '../client/src/config.js';
 import { Nav, flight, flyPoint } from './nav.js';
 
 const P = CONFIG.player, RAD = Math.PI / 180, rnd = (a, b) => a + Math.random() * (b - a), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 // distance (m) each gun likes, and how often it fires one after the other at that distance
-const LIKES = { rifle: 14, smg: 8, shotgun: 4, sniper: 28, pistol: 10, ak: 14, burst: 17, heavy: 10, sawed: 3, dmr: 24, revolver: 11, bat: 1.3 };
+const LIKES = { rifle: 14, smg: 8, shotgun: 4, sniper: 28, pistol: 10, ak: 14, burst: 17, heavy: 10, sawed: 3, dmr: 24, revolver: 11 };
 
 export class Bots {
   // game: { map, players (Map), isEnemy(a, b), fire(p, msg, now), reload(p, now), respawn(p), skill(), goal(p) = where the game mode wants somebody }
@@ -16,6 +16,7 @@ export class Bots {
     p.brain = Bots.brain(); const i = this.nav.nearest(p.x, p.z, p.y); if (i >= 0) Object.assign(p, this.nav.point(i));
     p.yaw = Math.atan2(p.x, p.z); p.pitch = 0;
   }
+  nextMelee() { return MELEE_IDS[Math.floor(Math.random() * MELEE_IDS.length)]; }
   nextGun() { return WEAPON_IDS[Math.floor(Math.random() * WEAPON_IDS.length)]; }
   nextPowers() { return POWER_IDS.filter(k => k !== 'dash').sort(() => Math.random() - 0.5).slice(0, CONFIG.powers.pick); } // bots walk on their own paths, so no dash
   power(p, b, foe, now) { // is this a good moment for one of my powers?
@@ -85,7 +86,7 @@ export class Bots {
     const fd = foe ? Math.hypot(foe.x - p.x, foe.z - p.z) : 0, busy = foe && (this.G.goal(p) || {}).busy, chase = foe && W.melee && (fd > 3 || Math.abs(foe.y - p.y) > 1); // chase: with the bat, run to the enemy on the real paths
     if (busy !== b.busy) { b.busy = busy; b.path = null; }
     if (foe && !busy && !chase) { // fight: step left and right, come closer or back off to the distance the gun likes
-      const fx = foe.x - p.x, fz = foe.z - p.z, d = Math.hypot(fx, fz) || 1, like = LIKES[p.wid] || 12, go = d > like * 1.4 ? 0.9 : d < like * 0.45 ? -0.7 : 0;
+      const fx = foe.x - p.x, fz = foe.z - p.z, d = Math.hypot(fx, fz) || 1, like = W.melee ? W.reach * 0.5 : LIKES[p.wid] || 12, go = d > like * 1.4 ? 0.9 : d < like * 0.45 ? -0.7 : 0;
       const s = b.side * (W.melee ? 0.25 : 1); dx = -fz / d * s + fx / d * go; dz = fx / d * s + fz / d * go; speed *= p.ads ? 0.6 : 0.85; b.path = null;
     } else {
       if (now < b.wait && !foe) return;

@@ -36,9 +36,9 @@ export const CONFIG = {
   multiKillSec: 4,         // kills within this time count as double / triple kill
   switchTime: 0.35,        // seconds before you can shoot after changing gun
   // Game modes: tdm = team deathmatch, ffa = everyone against everyone, gun = gun game (like ffa; every 2 kills you get the next gun),
-  // dom = domination, ctf = capture the flag, bomb = plant or stop the bomb (one life per round), kc = kill confirmed, melee = teams with bats
-  modes: { tdm: 'Teams', ffa: 'Solo', gun: 'Guns', dom: 'Domination', ctf: 'Flags', bomb: 'Bomb', kc: 'Tags', melee: 'Bats' },
-  modeText: { tdm: 'Team against team. Every kill is a point', ffa: 'Everyone for themselves. Every kill is a point', gun: 'Every two kills you get the next gun', dom: 'Stand in A, B and C to take them. They bring points', ctf: 'Take their flag and bring it to your own', bomb: 'One life per round. Plant the bomb or stop it', kc: 'A kill only counts when you pick up the tag', melee: 'Team against team, bats only. From behind it is one hit' },
+  // dom = domination, ctf = capture the flag, bomb = plant or stop the bomb (one life per round), kc = kill confirmed, melee = teams without guns
+  modes: { tdm: 'Teams', ffa: 'Solo', gun: 'Guns', dom: 'Domination', ctf: 'Flags', bomb: 'Bomb', kc: 'Tags', melee: 'Melee' },
+  modeText: { tdm: 'Team against team. Every kill is a point', ffa: 'Everyone for themselves. Every kill is a point', gun: 'Every two kills you get the next gun', dom: 'Stand in A, B and C to take them. They bring points', ctf: 'Take their flag and bring it to your own', bomb: 'One life per round. Plant the bomb or stop it', kc: 'A kill only counts when you pick up the tag', melee: 'Team against team, no guns. Choose your weapon in the loadout' },
   // Limits that can be picked in the lobby: [choices, normal, what is counted]. A mode that is not here uses match.scoreLimits (kills).
   limits: { dom: [[50, 100, 150], 100, 'Points'], ctf: [[1, 3, 5], 3, 'Flags'], bomb: [[2, 3, 5], 3, 'Rounds'], kc: [[10, 20, 30], 20, 'Tags'] },
   goals: { // radius / reach in metres, everything else in seconds
@@ -154,12 +154,6 @@ export const CONFIG = {
       recoil: { up: 1.3, side: 0.3, max: 4, recover: 9 },
       ads: { time: 0.1, fovMult: 0.8, spreadMult: 0.35, speedMult: 0.9, recoilMult: 0.75 },
     },
-    bat: { // only in the mode "Bats". reach = metres, angle = degrees left and right of the aim, back = damage factor from behind
-      id: 'bat', name: 'Bat', desc: 'Swing it', melee: true, reach: 2.5, angle: 40, back: 2, rpm: 100, dmg: 55, headMult: 1, pellets: 1,
-      mag: 1, reserve: Infinity, reload: 1,
-      spread: { stand: 0, move: 0, air: 0, slide: 0, crouch: 0 }, heatPerShot: 0, falloff: { start: 9, end: 10, min: 1 },
-      recoil: { up: 0, side: 0, max: 1, recover: 9 }, ads: { time: 0.2, fovMult: 1, spreadMult: 1, speedMult: 1, recoilMult: 1 },
-    },
     revolver: { // the other sidearm: a headshot kills
       id: 'revolver', name: 'Revolver', desc: 'Slow and strong', rpm: 140, dmg: 52, headMult: 2, pellets: 1, semi: true, secondary: true,
       mag: 6, reserve: Infinity, reload: 2.2,
@@ -170,6 +164,20 @@ export const CONFIG = {
     },
   },
 };
+// Only in the mode "Melee", everybody picks one in the loadout. reach = metres, angle = degrees left and right of the aim that still hit, rpm = swings per minute,
+// back = damage factor from behind, move = how it is used: swing, chop (slow, from above) or stab.
+const melee = (id, name, desc, move, dmg, rpm, reach, back, angle) => ({ id, name, desc, move, melee: true, dmg, rpm, reach, back, angle, headMult: 1, pellets: 1, mag: 1, reserve: Infinity, reload: 1,
+  spread: { stand: 0, move: 0, air: 0, slide: 0, crouch: 0 }, heatPerShot: 0, falloff: { start: 9, end: 10, min: 1 }, recoil: { up: 0, side: 0, max: 1, recover: 9 }, ads: { time: 0.2, fovMult: 1, spreadMult: 1, speedMult: 1, recoilMult: 1 } });
+Object.assign(CONFIG.weapons, {
+  bat: melee('bat', 'Bat', 'Good at everything', 'swing', 55, 100, 2.5, 2, 40),
+  katana: melee('katana', 'Katana', 'Longest reach', 'swing', 42, 120, 3, 2, 40),
+  axe: melee('axe', 'Axe', 'Slow, hits hard', 'chop', 70, 75, 2.4, 1.5, 35),
+  hammer: melee('hammer', 'Hammer', 'Very slow, huge hit', 'chop', 90, 48, 2.6, 1.5, 35),
+  crowbar: melee('crowbar', 'Crowbar', 'Quick swings', 'swing', 36, 160, 2.3, 2, 40),
+  bayonet: melee('bayonet', 'Bayonet', 'Deadly from behind', 'stab', 40, 150, 2.1, 2.5, 30),
+  kunai: melee('kunai', 'Kunai', 'Very fast, short', 'stab', 28, 230, 1.9, 3, 30),
+});
+export const MELEE_IDS = Object.keys(CONFIG.weapons).filter(id => CONFIG.weapons[id].melee);
 export const WEAPON_IDS = Object.keys(CONFIG.weapons).filter(id => !CONFIG.weapons[id].secondary && !CONFIG.weapons[id].melee); // the guns you can choose
 export const SIDEARMS = Object.keys(CONFIG.weapons).filter(id => CONFIG.weapons[id].secondary); // the second gun (Q)
 export const POWERS = CONFIG.powers.list, POWER_IDS = Object.keys(POWERS);

@@ -19,9 +19,9 @@ const LOOK = {
   heavy: { hip: [0.16, -0.2, -0.3], kick: 0.32, max: 0.7 },
   sawed: { hip: [0.15, -0.19, -0.32], kick: 1.7, max: 1.8 },
   dmr: { hip: [0.16, -0.2, -0.28], kick: 1.0, max: 1.4 },
-  bat: { hip: [0.17, -0.27, -0.46], kick: 0, max: 0 },
   revolver: { hip: [0.12, -0.17, -0.38], kick: 1.6, max: 1.7 },
 };
+const LONG = { hip: [0.17, -0.27, -0.46], kick: 0, max: 0 }, SHORT = { hip: [0.17, -0.2, -0.42], kick: 0, max: 0 }; // melee weapons
 const ease = x => x * x * (3 - 2 * x), clamp01 = x => Math.max(0, Math.min(1, x));
 
 export class ViewModel {
@@ -37,7 +37,7 @@ export class ViewModel {
     this.lagX = 0; this.lagY = 0; this.dip = 0; this.dipV = 0; this.wasG = true; this.fallV = 0; // gun trails behind quick turns, dips on landing
     this.visible = false; this.scoped = false; this.kick = 0; this.draw_ = null; this.bob = 0; this.time = 0; this.slideCur = 0; this.ads = 0; this.near = 0;
   }
-  setWeapon(id) { if (this.gun) this.root.remove(this.gun.group); this.gun = new Gun(id); this.look = LOOK[id] || LOOK.rifle; this.root.add(this.gun.group); this.kick = 0; }
+  setWeapon(id) { if (this.gun) this.root.remove(this.gun.group); this.gun = new Gun(id); this.look = LOOK[id] || (this.gun.def.melee ? (this.gun.def.short ? SHORT : LONG) : LOOK.rifle); this.root.add(this.gun.group); this.kick = 0; }
   async setSkin(skin, team) { // my own sleeves
     const key = skin + team; if (key === this.key) return; this.key = key;
     const rig = await Rig.create(skin, team, true); if (this.key !== key) return;
@@ -86,7 +86,7 @@ export class ViewModel {
     const sc = this.slideCur; py += -0.02 * sc * h; rz += 0.22 * sc * h; rx += 0.06 * sc * h;
 
     this.near += ((st.near || 0) - this.near) * (1 - Math.exp(-14 * dt)); const nr = this.near * h; pz += 0.1 * nr; py -= 0.05 * nr; rx += 0.6 * nr;
-    const sw = this.gun.batTurn(); rx += sw.x; ry += sw.y; pz -= 0.12 * Math.max(0, -sw.x);
+    const sw = this.gun.meleeTurn(); rx += sw.x; ry += sw.y; pz -= sw.z;
 
     // recoil: gun jumps back and rotates up, then eases home (smaller while aimed)
     this.kick *= Math.exp(-(this.look.kick > 1 ? 7 : 14) * dt);

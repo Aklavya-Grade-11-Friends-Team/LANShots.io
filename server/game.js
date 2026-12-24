@@ -1,7 +1,7 @@
 // The game itself: lobby, teams, matches, guns, hits, bots. It knows nothing about files or web servers, so the same rules run in two places:
 // server/server.js (Node: LAN and start-online.bat) and cloud/worker.js (Cloudflare: always online).
 import { MAP_FILE } from '../client/src/map.js';
-import { CONFIG, weaponOf, WEAPON_IDS, SIDEARMS, POWER_IDS, limitsOf } from '../client/src/config.js';
+import { CONFIG, weaponOf, WEAPON_IDS, MELEE_IDS, SIDEARMS, POWER_IDS, limitsOf } from '../client/src/config.js';
 import { falloff, rayPlayer, randomInCone } from '../client/src/combat.js';
 import { Bots } from './bots.js';
 import { Powers } from './powers.js';
@@ -33,7 +33,7 @@ const solo = () => opts.mode === 'ffa' || opts.mode === 'gun'; // everybody is y
 const isEnemy = (a, b) => a !== b && (solo() || a.team !== b.team);
 const killsCount = () => solo() || opts.mode === 'tdm' || opts.mode === 'melee'; // in the other modes only the goal brings points
 const limit = () => opts.mode === 'gun' ? GG.order.length * GG.killsEach : opts.score;
-const gunFor = p => opts.mode === 'melee' ? 'bat' : opts.mode === 'gun' ? GG.order[Math.min(GG.order.length - 1, Math.floor(p.k / GG.killsEach))] : p.nextWid;
+const gunFor = p => opts.mode === 'melee' ? p.nextMelee : opts.mode === 'gun' ? GG.order[Math.min(GG.order.length - 1, Math.floor(p.k / GG.killsEach))] : p.nextWid;
 const send = (p, o) => { if (p.ws.readyState === 1) p.ws.send(JSON.stringify(o), { compress: !!p.ws.far }); };
 const broadcast = o => { const s = JSON.stringify(o); for (const p of players.values()) if (p.ws.readyState === 1) p.ws.send(s, { compress: !!p.ws.far }); };
 const r2 = v => Math.round(v * 100) / 100;
@@ -50,7 +50,7 @@ function takeSkin(p, id) { // choose a character: free ones, or one that a bot i
 }
 function newPlayer(ws) {
   const p = { id: nextId++, name: '', cools: {}, online: true, team: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, hp: P.maxHp, alive: false, k: 0, d: 0, a: 0, shots: 0, hitsN: 0, streak: 0, multi: 0, lastKill: 0, ws, bot: false, ready: false, inGame: false, skin: SKINS[0],
-    wid: CONFIG.defaultWeapon, nextWid: CONFIG.defaultWeapon, prim: CONFIG.defaultWeapon, side: SIDEARMS[0], nextSide: SIDEARMS[0], pow: [], nextPow: [...CONFIG.powers.default], pcd: {}, heal: 0, blindUntil: 0, shotsInBurst: 0, mags: {}, by: new Map(), hist: [], spawnAt: 0, mag: 0, res: 0, sl: 0, ads: 0, st: 'dead', until: 0, nextShot: 0, heat: 0, lastDamage: -1e9, protectUntil: 0, lastMove: 0, air: false };
+    wid: CONFIG.defaultWeapon, nextWid: CONFIG.defaultWeapon, nextMelee: MELEE_IDS[0], prim: CONFIG.defaultWeapon, side: SIDEARMS[0], nextSide: SIDEARMS[0], pow: [], nextPow: [...CONFIG.powers.default], pcd: {}, heal: 0, blindUntil: 0, shotsInBurst: 0, mags: {}, by: new Map(), hist: [], spawnAt: 0, mag: 0, res: 0, sl: 0, ads: 0, st: 'dead', until: 0, nextShot: 0, heat: 0, lastDamage: -1e9, protectUntil: 0, lastMove: 0, air: false };
   players.set(p.id, p); return p;
 }
 function syncBots() { // add or remove bots so that each team has opts.bots players (people go first; during a match only those who really play count)
@@ -62,7 +62,7 @@ function syncBots() { // add or remove bots so that each team has opts.bots play
     while (have.length > want) players.delete(have.pop().id); // dead ones leave first
     for (let i = have.length; i < want; i++) {
       const p = newPlayer({ readyState: 0 }), used = new Set(named().map(q => q.name));
-      Object.assign(p, { bot: true, ready: true, team: t, skin: freeSkin(), nextWid: bots.nextGun(), nextPow: bots.nextPowers() }); p.name = BC.names.find(n => !used.has(n)) || 'Bot ' + p.id;
+      Object.assign(p, { bot: true, ready: true, team: t, skin: freeSkin(), nextWid: bots.nextGun(), nextMelee: bots.nextMelee(), nextPow: bots.nextPowers() }); p.name = BC.names.find(n => !used.has(n)) || 'Bot ' + p.id;
       if (phase === 'playing') respawn(p);
     }
   }
@@ -133,7 +133,7 @@ function resolveOrigin(p, m) {
   return c;
 }
 
-function swing(p, dir, o, m, now) { // the bat: hits the nearest enemy in front
+function swing(p, dir, o, m, now) { // melee: hits the nearest enemy in front
   const W = wOf(p); p.nextShot = now + 60000 / W.rpm; p.shots++; if (P.endProtectOnFire) p.protectUntil = 0;
   let best = null, bd = W.reach; const flat = Math.hypot(dir.x, dir.z) || 1;
   for (const q of players.values()) if (q.alive && isEnemy(p, q)) {
@@ -243,7 +243,7 @@ function respawn(p, start = false) {
   }
   if (!best) best = { x: 0, y: map.max[1] + 1, z: 0 }; // no open spot at all (a very full map): drop in from above
   const now = Date.now();
-  if (p.bot && opts.mode !== 'gun' && opts.mode !== 'melee') p.nextWid = bots.nextGun();
+  if (p.bot && opts.mode !== 'gun' && opts.mode !== 'melee') p.nextWid = bots.nextGun(); if (p.bot) p.nextMelee = bots.nextMelee();
   p.side = p.nextSide; p.pow = opts.pw ? [...p.nextPow] : [];
   p.wid = p.prim = gunFor(p); p.mags = {}; p.cools = {}; p.by.clear(); p.hist = []; // the gun picked in the lobby / on the death screen
   Object.assign(p, { x: best.x, y: best.y, z: best.z, hp: P.maxHp, alive: true, inGame: true, outRound: -1, heat: 0, nextShot: 0, sl: 0, ads: 0,
@@ -292,6 +292,7 @@ function connect(ws) {
       if (!p.inGame) { p.team = m.team; p.ready = false; if (phase === 'lobby') syncBots(); } // only before you are in the match
     } else if (m.t === 'loadout') { // choose a gun: it becomes active at the next spawn (match start, respawn, joining a match)
       if (WEAPON_IDS.includes(m.w)) p.nextWid = m.w;
+      if (MELEE_IDS.includes(m.m)) p.nextMelee = m.m;
       if (SIDEARMS.includes(m.s)) p.nextSide = m.s;
       if (Array.isArray(m.p)) { const l = [...new Set(m.p)].filter(k => POWER_IDS.includes(k)); if (l.length === CONFIG.powers.pick) p.nextPow = l; }
     } else if (m.t === 'skin') { // choose a character, outside a match
@@ -369,7 +370,7 @@ function tick(now, dt) {
 function snapshot(now) {
   for (const p of players.values()) if (p.alive) { p.hist.push({ t: now, x: r2(p.x), y: r2(p.y), z: r2(p.z), sl: p.sl }); if (p.hist.length > 12) p.hist.shift(); } // exactly what the others will see
   const list = named().map(p => ({ id: p.id, name: p.name, team: p.team, x: r2(p.x), y: r2(p.y), z: r2(p.z), yaw: p.yaw, pt: p.pitch,
-    hp: Math.ceil(p.hp), w: p.inGame ? p.wid : p.nextWid, alive: p.alive, k: p.k, d: p.d, sl: p.sl, ads: p.ads, g: p.air ? 0 : 1, sp: now < p.protectUntil ? 1 : 0,
+    hp: Math.ceil(p.hp), w: p.inGame ? p.wid : opts.mode === 'melee' ? p.nextMelee : p.nextWid, alive: p.alive, k: p.k, d: p.d, sl: p.sl, ads: p.ads, g: p.air ? 0 : 1, sp: now < p.protectUntil ? 1 : 0,
     rd: p.ready ? 1 : 0, ig: p.inGame ? 1 : 0, sk: p.skin, a: p.a, ac: p.shots ? Math.round(p.hitsN / p.shots * 100) : 0, bt: p.bot ? 1 : 0 }));
   broadcast({ t: 'snap', n: now, ph: phase, sc: score, win: winner, lim: limit(), opt: opts,
     tl: phase === 'playing' ? goals.timeLeft(now) ?? (matchEnd ? Math.max(0, matchEnd - now) : -1) : -1, // ms left on the match timer (-1 = no time limit)

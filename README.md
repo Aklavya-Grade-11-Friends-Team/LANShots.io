@@ -14,6 +14,7 @@ The link does not open ("site can't be reached")? The window must still be open,
 The game can also run on Cloudflare (free plan). The address then stays the same and works day and night. This is a separate room; LAN games and `start-server.bat` are not affected.
 
 1. Make a free account on https://dash.cloudflare.com (only you can do this).
+   If Cloudflare says that its GitHub app must be uninstalled and installed again: open https://github.com/settings/installations, "Cloudflare Workers and Pages" > Configure > Uninstall, then continue with step 2 and allow this repository.
 2. Workers & Pages > Create application > continue with GitHub > choose this repository.
 3. The name must be `lanshots` (the same as in `wrangler.jsonc`). Leave the build command empty, the deploy command is `npx wrangler deploy`. Save and Deploy.
 4. After a minute or two you get an address like `https://lanshots.<your-name>.workers.dev`. That is the game. Every push to GitHub updates it.
@@ -33,7 +34,7 @@ Run `start-with-windows.bat` once on the PC that hosts: the server then starts b
   - Flags: take their flag and bring it to your own. Your own flag must be at home to score.
   - Bomb: one team plants at A or B, the other stops it. One life per round, the teams take turns.
   - Tags: a kill only counts when your team picks up the tag. Pick up tags of friends to stop the enemy.
-  - Bats: no guns, only a bat. A hit in the back does double damage.
+  - Melee: no guns. Choose Bat, Katana, Axe, Hammer, Crowbar, Bayonet or Kunai in the loadout. Hits from behind do much more damage.
 - Bots fill the teams to 1 / 3 / 5 players, so you can also play alone. People replace bots.
 - Controls: WASD, Space jump / spawn, Shift slide (running) or crouch (standing still), left mouse shoot, right mouse aim, R reload, Q or mouse wheel = sidearm, E and F = powers, B loadout, Tab scoreboard, Esc settings, 1-9 on the death screen = next gun, ` = FPS counter. All keys and mouse buttons can be changed: Settings > Controls.
 - Phones and tablets: open the same address in the browser (the phone must be in the same network, or use the online link) and hold the phone sideways. Left thumb moves, right thumb looks around, buttons do the rest; dragging from Fire also turns the view. Settings > Controls > "Move buttons": drag every button where you want it, + and - change its size.
@@ -56,6 +57,7 @@ Names: shot (rifle), shot_smg, shot_shotgun, shot_sniper, shot_pistol, shot_ak, 
 - Characters: copy `.glb` files into `client/assets/chars/` and restart the server. They must use the same skeleton as the current ones. The lobby picture is drawn automatically (or add `<name>.png`, 128 x 128).
 - Run `check-files.bat` first: it tells you in plain words which files cannot be used and why.
 - Guns: `client/assets/guns/`, grip points and moving parts are set in `client/src/guns.js`.
+- Melee models: Bayonet by Quaternius (https://poly.pizza/m/D81P2smzCy); Katana, Axe, Hammer and Crowbar by CreativeTrio ("Weapons Pack 002 - In Case of Zombies", poly.pizza), all CC0. Bat and Kunai are drawn in `client/src/guns.js`.
 
 Hard-refresh the browser (Ctrl+Shift+R) after updating files.
 `server/vendor/ws` is the bundled ws library (no npm install needed).
